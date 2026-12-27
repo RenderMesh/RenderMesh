@@ -1,0 +1,75 @@
+module(
+    name = "rendermesh",
+)
+
+bazel_dep(name = "bazel_lib", version = "3.9.0")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "rules_java", version = "10.0.0")
+bazel_dep(name = "rules_kotlin", version = "2.5.0")
+
+minecraft = use_repo_rule("//build_defs:minecraft.bzl", "minecraft")
+
+minecraft(
+    name = "minecraft",
+    fabric = {
+        "net.fabricmc:fabric-loader:0.20.1": "d0c5a082e07410aaff9de7ab196aa6b4236002870f9ba3ad5c1260fcce5110ad",
+        "net.fabricmc.fabric-api:fabric-api:0.170.0+26.4.1": "649df19056da119fea75615b92ec2d33998c3cec23c519c0c7c7feb1a30b9af1",
+        "net.fabricmc:fabric-language-kotlin:1.14.4+kotlin.2.5.0": "d26682a52384a51f63d5e052e62d18629c4465edaa39a6d2d094046a3add277b",
+    },
+    manifest = "https://piston-meta.mojang.com/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json",
+    sha256 = "357e97fcea9159ae972397c8dcc6936b54725a203f9058f92cff145f87b4fcf2",
+)
+
+release = use_repo_rule("//build_defs:release.bzl", "release")
+
+release(
+    name = "release",
+    manifest = "//:Cargo.toml",
+)
+
+native_library = use_repo_rule("//build_defs:native.bzl", "native_library")
+
+native_library(
+    name = "natives",
+    manifest = "//:Cargo.toml",
+)
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "aetherium_26_4",
+    downloaded_file_path = "aetherium-fabric.jar",
+    sha256 = "17405c9c26516273e6f82d2f60f6d2ab6e2ac5c4a7adaacf2b800b5c6af2bb17",
+    urls = ["https://github.com/HighDelay/aetherium/releases/download/0.1.6/aetherium-0.1.6%2Bmc26.4-fabric.jar"],
+)
+
+http_file(
+    name = "iris_26_4",
+    downloaded_file_path = "iris-fabric.jar",
+    sha256 = "86b1bc1c18d1ea41d2a752a35ec1f1b4bf2fc0f5c957fda5895ba1fcc247f51d",
+    urls = ["https://cdn.modrinth.com/data/YL57xq9U/versions/nBF8yX1c/iris-fabric-1.12.5%2Bmc26.4.1.jar"],
+)
+
+server = use_repo_rule("//build_defs:minecraft.bzl", "server")
+
+server(
+    name = "minecraft_server",
+    metadata = "@minecraft//:version.json",
+)
+
+http_file(
+    name = "compose_compiler",
+    downloaded_file_path = "kotlin-compose-compiler-plugin-2.5.0.jar",
+    sha256 = "87ae69f0b3da5958805363f61d2ef6f5442ee352d5b1a60bdcde2c7b0292e8c8",
+    urls = ["https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compose-compiler-plugin/2.5.0/kotlin-compose-compiler-plugin-2.5.0.jar"],
+)
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "combine",
+    build_file_content = 'exports_files(glob(["META-INF/jars/*.jar"]))',
+    sha256 = "eba4b865ed0614c09085808b3db577986baa4476c69d94e080542b3cdac35164",
+    type = "zip",
+    urls = ["https://cdn.modrinth.com/data/U7KwGAnT/versions/KrpgyGBV/TouchController-0.3.2%2Bfabric.jar"],
+)

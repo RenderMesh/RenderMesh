@@ -1,0 +1,108 @@
+name: RenderMesh
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  libraries:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-latest
+            library: librendermesh.so
+          - platform: linux-aarch64
+            runner: ubuntu-26.04-arm
+            library: librendermesh.so
+          - platform: macos-x86_64
+            runner: macos-26-intel
+            library: librendermesh.dylib
+          - platform: macos-aarch64
+            runner: macos-26
+            library: librendermesh.dylib
+          - platform: windows-x86_64
+            runner: windows-2025
+            library: librendermesh.dll
+          - platform: windows-aarch64
+            runner: windows-11-arm
+            library: librendermesh.dll
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build native library
+        shell: bash
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/home/ci"
+          echo "RUSTFLAGS=$RUSTFLAGS" >> "$GITHUB_ENV"
+          cargo build --release --locked
+      - if: matrix.platform == 'linux-x86_64'
+        run: cargo test --release --locked --lib
+      - if: runner.os == 'Windows'
+        run: Rename-Item -Path out/target/release/rendermesh.dll -NewName librendermesh.dll
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: out/target/release/${{ matrix.library }}
+          retention-days: 1
+          if-no-files-found: error
+
+  build:
+    needs: libraries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          path: out/native
+      - name: Build and test RenderMesh
+        run: |
+          export NATIVE_LIBRARY_DIR="$PWD/out/native"
+          bazel build --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error //:rendermesh //preview:editor
+          bazel test --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error --test_output=errors //:rendermesh_test //tools:clean_test //tools:launcher_test //preview:surface_test
+          jar="out/$(bazel cquery --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error --output=files //:mod_file)"
+          python3 .github/scripts/distribution.py "$jar" out/bazel-bin/preview/editor.jar out/dist
+          (cd out/dist && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: RenderMesh
+          path: out/dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.repository == 'RenderMesh/RenderMesh' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    concurrency: publish-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          server-id: github
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: RenderMesh
+          path: out/dist
+      - name: Publish Maven packages and GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/publish.sh

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "rendermesh_benchmark",
+  "version": "1.0.0",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["io.github.micheanl.rendermesh.tools.benchmark.ShaderBenchmark"]
+  },
+  "mixins": ["rendermesh.benchmark.mixins.json"],
+  "depends": {
+    "rendermesh": "*",
+    "fabric-api": "*",
+    "iris": "1.12.5",
+    "sodium": "*"
+  }
+}

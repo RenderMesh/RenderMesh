@@ -1,0 +1,107 @@
+load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
+load("@minecraft//:release.bzl", "GAME_VERSION")
+load("@release//:release.bzl", "VERSION")
+load("@rules_java//java:defs.bzl", "java_import")
+load("@rules_kotlin//kotlin:core.bzl", "kt_kotlinc_options")
+load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_library", "kt_jvm_test")
+
+exports_files(
+    ["LICENSE"],
+    visibility = ["//:__subpackages__"],
+)
+
+ARCHIVE = "rendermesh-fabric-mc{}-{}".format(
+    GAME_VERSION,
+    VERSION,
+)
+
+expand_template(
+    name = "fabric_metadata",
+    out = "fabric.mod.json",
+    substitutions = {
+        "@VERSION@": VERSION,
+        "@MINECRAFT@": GAME_VERSION,
+    },
+    template = "src/main/resources/fabric.mod.json",
+)
+
+kt_kotlinc_options(
+    name = "kotlin",
+    api_version = "2.5",
+    jvm_target = "25",
+    language_version = "2.5",
+    visibility = ["//:__subpackages__"],
+    warn = "error",
+    x_lambdas = "indy",
+)
+
+java_import(
+    name = "aetherium_api",
+    jars = ["@aetherium_26_4//file"],
+    neverlink = True,
+)
+
+java_import(
+    name = "iris_api",
+    jars = ["@iris_26_4//file"],
+    neverlink = True,
+    visibility = ["//:__subpackages__"],
+)
+
+kt_jvm_library(
+    name = ARCHIVE,
+    srcs = glob([
+        "src/main/java/**/*.java",
+        "src/main/kotlin/**/*.kt",
+    ]),
+    kotlinc_opts = ":kotlin",
+    manifest_lines = [
+        "Implementation-Title: RenderMesh",
+        "Implementation-Version: " + VERSION,
+    ],
+    module_name = "rendermesh",
+    resources = [
+        "LICENSE",
+        ":fabric_metadata",
+        "@natives//:resources",
+    ] + glob(
+        ["src/main/resources/**"],
+        exclude = ["src/main/resources/fabric.mod.json"],
+    ),
+    deps = [
+        ":aetherium_api",
+        ":iris_api",
+        "@minecraft//:compile",
+        "@minecraft//:fastutil",
+        "@minecraft//:joml",
+    ],
+)
+
+alias(
+    name = "rendermesh",
+    actual = ":" + ARCHIVE,
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "clean",
+    actual = "//tools:clean",
+    tags = ["manual"],
+)
+
+alias(
+    name = "mod_file",
+    actual = ":" + ARCHIVE + ".jar",
+    visibility = ["//:__subpackages__"],
+)
+
+kt_jvm_test(
+    name = "rendermesh_test",
+    size = "small",
+    srcs = glob(["src/test/kotlin/**/*.kt"]),
+    associates = [":rendermesh"],
+    jvm_flags = ["--enable-native-access=ALL-UNNAMED"],
+    kotlinc_opts = ":kotlin",
+    main_class = "io.github.micheanl.rendermesh.test.RenderMeshTestKt",
+    deps = ["@minecraft//:joml"],
+)

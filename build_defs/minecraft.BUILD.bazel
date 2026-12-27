@@ -1,0 +1,100 @@
+load("@//build_defs:access.bzl", "compile_api")
+load("@rules_java//java:java_import.bzl", "java_import")
+load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_import")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["version.json"])
+
+java_import(
+    name = "class_tweaker",
+    jars = ["fabric/fabric-loader.jar"] + glob(["fabric/asm-*.jar"]),
+)
+
+filegroup(
+    name = "wideners",
+    srcs = glob(["fabric-api/META-INF/jars/fabric-transitive-access-wideners-v1-*.jar"]),
+)
+
+compile_api(
+    name = "client_api",
+    archive = "client.jar",
+    wideners = ":wideners",
+)
+
+java_import(
+    name = "compile",
+    jars = [":client_api"] + glob(
+        [
+            "libraries/**/*.jar",
+            "fabric/*.jar",
+            "fabric-api/META-INF/jars/*.jar",
+            "fabric-language-kotlin/META-INF/jars/*.jar",
+            "fabric-loader/META-INF/jars/*.jar",
+        ],
+        exclude = [
+            "**/kotlin-stdlib*.jar",
+            "libraries/commons-io/**/*.jar",
+            "libraries/org/apache/commons/commons-compress/**/*.jar",
+            "libraries/org/apache/commons/commons-lang3/**/*.jar",
+            "libraries/org/joml/**/*.jar",
+            "libraries/it/unimi/dsi/fastutil/**/*.jar",
+            "fabric-language-kotlin/META-INF/jars/kotlinx-serialization-*.jar",
+        ],
+    ),
+    neverlink = True,
+)
+
+filegroup(
+    name = "client",
+    srcs = ["client.jar"] + glob([
+        "libraries/**/*.jar",
+        "fabric/*.jar",
+    ]),
+)
+
+filegroup(
+    name = "fabric",
+    srcs = glob(["fabric/*.jar"]),
+)
+
+filegroup(
+    name = "index",
+    srcs = glob(["indexes/*.json"]),
+)
+
+java_import(
+    name = "gson",
+    jars = glob(["libraries/com/google/code/gson/gson/**/*.jar"]),
+)
+
+filegroup(
+    name = "serialization_runtime",
+    srcs = glob(["fabric-language-kotlin/META-INF/jars/kotlinx-serialization-core-*.jar"]),
+)
+
+kt_jvm_import(
+    name = "serialization",
+    jar = ":serialization_runtime",
+)
+
+filegroup(
+    name = "json_runtime",
+    srcs = glob(["fabric-language-kotlin/META-INF/jars/kotlinx-serialization-json-*.jar"]),
+)
+
+kt_jvm_import(
+    name = "json",
+    jar = ":json_runtime",
+    exports = [":serialization"],
+)
+
+java_import(
+    name = "joml",
+    jars = glob(["libraries/org/joml/**/*.jar"]),
+)
+
+java_import(
+    name = "fastutil",
+    jars = glob(["libraries/it/unimi/dsi/fastutil/**/*.jar"]),
+)

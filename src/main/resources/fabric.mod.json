@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "rendermesh",
+  "version": "@VERSION@",
+  "name": "RenderMesh",
+  "description": "Load and animate 3D models with physically based materials, skeletal and cloth simulation, collision queries, and instanced rendering.",
+  "license": "MIT",
+  "contact": {
+    "sources": "https://github.com/RenderMesh/RenderMesh",
+    "issues": "https://github.com/RenderMesh/RenderMesh/issues"
+  },
+  "environment": "*",
+  "entrypoints": {
+    "client": [
+      {
+        "adapter": "kotlin",
+        "value": "io.github.micheanl.rendermesh.bootstrap.ClientEntrypoint"
+      }
+    ]
+  },
+  "mixins": [
+    {
+      "config": "rendermesh.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "suggests": {
+    "aetherium": ">=0.1.6",
+    "iris": ">=1.12.5"
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~@MINECRAFT@",
+    "java": ">=25",
+    "fabric-api": ">=0.170.0",
+    "fabric-language-kotlin": ">=1.14.4+kotlin.2.5.0"
+  },
+  "icon": "assets/rendermesh/icon.png"
+}

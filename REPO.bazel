@@ -1,0 +1,7 @@
+ignore_directories([
+    ".native",
+    "out",
+    "preview/library",
+    "run",
+    "target",
+])

@@ -1,0 +1,127 @@
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("@rules_java//java:defs.bzl", "java_library")
+load("@rules_kotlin//kotlin:core.bzl", "kt_compiler_plugin")
+load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_binary", "kt_jvm_import", "kt_jvm_library", "kt_jvm_test")
+
+kt_compiler_plugin(
+    name = "serialization",
+    id = "org.jetbrains.kotlinx.serialization",
+    deps = ["@rules_kotlin//kotlin/compiler:kotlinx-serialization-compiler-plugin"],
+)
+
+kt_jvm_import(
+    name = "compose_plugin_jar",
+    jars = ["@compose_compiler//file"],
+)
+
+kt_compiler_plugin(
+    name = "compose",
+    id = "androidx.compose.compiler.plugins.kotlin",
+    deps = [":compose_plugin_jar"],
+)
+
+COMBINE = [
+    "androidx_collection_collection_jvm",
+    "androidx_compose_runtime_runtime_desktop",
+    "combine-26-4",
+    "combine-theme-blackstone-vanilla",
+    "combine-theme-blackstone",
+    "combine",
+    "org_jetbrains_kotlinx_kotlinx_collections_immutable_jvm",
+    "org_mini2dx_universal_tween_engine",
+]
+
+[
+    kt_jvm_import(
+        name = name,
+        jars = ["@combine//:META-INF/jars/" + name + ".jar"],
+    )
+    for name in COMBINE
+]
+
+[
+    copy_file(
+        name = "embed_" + name,
+        src = "@combine//:META-INF/jars/" + name + ".jar",
+        out = "dependencies/runtime/META-INF/jars/" + name + ".jar",
+    )
+    for name in COMBINE
+]
+
+java_library(
+    name = "embedded_runtime",
+    resource_strip_prefix = "preview/dependencies/runtime",
+    resources = [":embed_" + name for name in COMBINE] + glob(["dependencies/runtime/META-INF/licenses/*"]),
+    tags = ["manual"],
+)
+
+kt_jvm_library(
+    name = "editor",
+    srcs = glob(
+        [
+            "src/main/java/**/*.java",
+            "src/main/kotlin/**/*.kt",
+        ],
+        allow_empty = True,
+    ),
+    kotlinc_opts = "//:kotlin",
+    module_name = "rendermesh_preview",
+    plugins = [
+        ":compose",
+        ":serialization",
+    ],
+    resource_jars = [":embedded_runtime"],
+    resources = ["//:LICENSE"] + glob(["src/main/resources/**"]),
+    tags = ["manual"],
+    deps = COMBINE + [
+        "//:iris_api",
+        "//:rendermesh",
+        "@minecraft//:compile",
+        "@minecraft//:fastutil",
+        "@minecraft//:joml",
+        "@minecraft//:json",
+    ],
+)
+
+kt_jvm_binary(
+    name = "client",
+    args = [
+        "client",
+        "$(rootpath @minecraft//:index)",
+    ],
+    data = [
+        ":editor.jar",
+        "//:mod_file",
+        "@minecraft//:client",
+        "@minecraft//:index",
+    ],
+    env = {"GAME_CLASSPATH": "$(rootpath //:mod_file) $(rootpath :editor.jar) $(rootpaths @minecraft//:client)"},
+    main_class = "io.github.micheanl.rendermesh.tools.launcher.DevelopmentLauncherKt",
+    tags = ["manual"],
+    runtime_deps = ["//tools:launcher"],
+)
+
+kt_jvm_import(
+    name = "test_coroutines",
+    testonly = True,
+    jar = "@minecraft//:fabric-language-kotlin/META-INF/jars/kotlinx-coroutines-core-jvm-1.11.0.jar",
+)
+
+kt_jvm_test(
+    name = "surface_test",
+    size = "small",
+    srcs = glob(["src/test/kotlin/**/*.kt"]),
+    associates = [":editor"],
+    jvm_flags = ["--enable-native-access=ALL-UNNAMED"],
+    kotlinc_opts = "//:kotlin",
+    main_class = "io.github.micheanl.rendermesh.preview.EditorTestSuiteKt",
+    plugins = [":compose"],
+    resources = ["src/test/resources/gizmo-drag.tsv"],
+    tags = ["manual"],
+    runtime_deps = [":test_coroutines"],
+    deps = COMBINE + [
+        "//:rendermesh",
+        "@minecraft//:joml",
+        "@minecraft//:json",
+    ],
+)

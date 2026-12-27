@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "io.github.micheanl.rendermesh.tools.benchmark.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["SubmissionTiming", "DrawCounter"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

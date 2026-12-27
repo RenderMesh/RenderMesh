@@ -1,0 +1,120 @@
+load("@rules_java//java:java_binary.bzl", "java_binary")
+load("@rules_java//java:java_library.bzl", "java_library")
+load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_binary", "kt_jvm_library", "kt_jvm_test")
+
+java_binary(
+    name = "access",
+    srcs = ["src/main/java/io/github/micheanl/rendermesh/tools/access/AccessCompiler.java"],
+    main_class = "io.github.micheanl.rendermesh.tools.access.AccessCompiler",
+    visibility = ["@minecraft//:__pkg__"],
+    deps = ["@minecraft//:class_tweaker"],
+)
+
+kt_jvm_binary(
+    name = "clean",
+    srcs = ["src/main/kotlin/io/github/micheanl/rendermesh/tools/clean/Clean.kt"],
+    kotlinc_opts = "//:kotlin",
+    main_class = "io.github.micheanl.rendermesh.tools.clean.CleanKt",
+    tags = ["manual"],
+    visibility = ["//:__pkg__"],
+)
+
+kt_jvm_test(
+    name = "clean_test",
+    size = "small",
+    srcs = ["src/test/kotlin/io/github/micheanl/rendermesh/tools/clean/CleanTest.kt"],
+    kotlinc_opts = "//:kotlin",
+    main_class = "io.github.micheanl.rendermesh.tools.clean.CleanTestKt",
+    deps = [":clean"],
+)
+
+kt_jvm_binary(
+    name = "inspect",
+    srcs = glob(["src/main/kotlin/**/inspector/*.kt"]),
+    jvm_flags = [
+        "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
+        "--enable-native-access=ALL-UNNAMED",
+    ],
+    kotlinc_opts = "//:kotlin",
+    main_class = "io.github.micheanl.rendermesh.tools.inspector.ModelInspectorKt",
+    tags = ["manual"],
+    deps = ["//:rendermesh"],
+)
+
+kt_jvm_library(
+    name = "launcher",
+    srcs = glob(["src/main/kotlin/**/launcher/*.kt"]),
+    kotlinc_opts = "//:kotlin",
+    tags = ["manual"],
+    visibility = ["//:__subpackages__"],
+    deps = ["@minecraft//:gson"],
+)
+
+kt_jvm_test(
+    name = "launcher_test",
+    size = "small",
+    srcs = ["src/test/kotlin/io/github/micheanl/rendermesh/tools/launcher/DevelopmentLauncherTest.kt"],
+    associates = [":launcher"],
+    kotlinc_opts = "//:kotlin",
+    main_class = "io.github.micheanl.rendermesh.tools.launcher.DevelopmentLauncherTestKt",
+)
+
+LAUNCHER = "io.github.micheanl.rendermesh.tools.launcher.DevelopmentLauncherKt"
+
+kt_jvm_binary(
+    name = "client",
+    args = [
+        "client",
+        "$(rootpath @minecraft//:index)",
+    ],
+    data = [
+        "//:mod_file",
+        "@minecraft//:client",
+        "@minecraft//:index",
+    ],
+    env = {"GAME_CLASSPATH": "$(rootpath //:mod_file) $(rootpaths @minecraft//:client)"},
+    main_class = LAUNCHER,
+    tags = ["manual"],
+    runtime_deps = [":launcher"],
+)
+
+kt_jvm_binary(
+    name = "server",
+    args = ["server"],
+    data = [
+        "//:mod_file",
+        "@minecraft//:fabric",
+        "@minecraft_server//:server",
+    ],
+    env = {"GAME_CLASSPATH": "$(rootpath //:mod_file) $(rootpaths @minecraft//:fabric) $(rootpaths @minecraft_server//:server)"},
+    main_class = LAUNCHER,
+    tags = ["manual"],
+    runtime_deps = [":launcher"],
+)
+
+kt_jvm_binary(
+    name = "assets",
+    args = [
+        "assets",
+        "$(rootpath @minecraft//:index)",
+    ],
+    data = ["@minecraft//:index"],
+    main_class = LAUNCHER,
+    tags = ["manual"],
+    runtime_deps = [":launcher"],
+)
+
+java_library(
+    name = "shader_benchmark",
+    testonly = True,
+    srcs = glob(["src/test/java/**/benchmark/**/*.java"]),
+    resource_strip_prefix = "tools/src/test/resources",
+    resources = glob(["src/test/resources/*.json"]),
+    tags = ["manual"],
+    deps = [
+        "//:iris_api",
+        "//:rendermesh",
+        "@minecraft//:compile",
+        "@minecraft//:joml",
+    ],
+)

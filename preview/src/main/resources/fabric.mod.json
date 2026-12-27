@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "id": "rendermesh_preview",
+  "version": "0.2.0",
+  "name": "RenderMesh Preview",
+  "license": "MIT",
+  "contact": {
+    "sources": "https://github.com/RenderMesh/RenderMesh",
+    "issues": "https://github.com/RenderMesh/RenderMesh/issues"
+  },
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      {
+        "adapter": "kotlin",
+        "value": "io.github.micheanl.rendermesh.preview.PreviewClient"
+      }
+    ]
+  },
+  "mixins": [
+    "rendermesh_preview.mixins.json"
+  ],
+  "depends": {
+    "rendermesh": ">=0.2.0",
+    "minecraft": "~26.4",
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "fabric-language-kotlin": ">=1.14.4+kotlin.2.5.0",
+    "java": ">=25",
+    "combine": "0.0.1",
+    "combine-26-4": "0.0.1",
+    "combine-theme-blackstone": "0.0.1",
+    "combine-theme-blackstone-vanilla": "0.0.1"
+  },
+  "jars": [
+    {
+      "file": "META-INF/jars/androidx_collection_collection_jvm.jar"
+    },
+    {
+      "file": "META-INF/jars/androidx_compose_runtime_runtime_desktop.jar"
+    },
+    {
+      "file": "META-INF/jars/combine-26-4.jar"
+    },
+    {
+      "file": "META-INF/jars/combine-theme-blackstone-vanilla.jar"
+    },
+    {
+      "file": "META-INF/jars/combine-theme-blackstone.jar"
+    },
+    {
+      "file": "META-INF/jars/combine.jar"
+    },
+    {
+      "file": "META-INF/jars/org_jetbrains_kotlinx_kotlinx_collections_immutable_jvm.jar"
+    },
+    {
+      "file": "META-INF/jars/org_mini2dx_universal_tween_engine.jar"
+    }
+  ]
+}
