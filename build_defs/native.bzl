@@ -21,7 +21,7 @@ def _zig_wrapper(zig, command, target):
         "    continue",
         "  fi",
         '  case "$arg" in',
-        "    --target=*) ;;",
+        "    --target=*|-Wl,--fix-cortex-a53-843419|--fix-cortex-a53-843419) ;;",
         "    -target) skip=1 ;;",
         '    *) set -- "$@" "$arg" ;;',
         "  esac",
