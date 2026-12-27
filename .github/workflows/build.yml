@@ -37,6 +37,63 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7.0.1
+      - if: runner.os == 'Linux'
+        uses: mlugg/setup-zig@v2.2.1
+        with:
+          version: '0.17.1'
+          cache-key: ${{ matrix.platform }}
+      - name: Configure Linux toolchain
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          arch="${PLATFORM#linux-}"
+          target="${arch}-linux-gnu.2.28"
+          zig_bin=$(command -v zig)
+          toolchain="$RUNNER_TEMP/zig-toolchain"
+          mkdir -p "$toolchain"
+          for tool in cc c++; do
+            name="zig-cc"
+            if [ "$tool" = "c++" ]; then
+              name="zig-cxx"
+            fi
+            cat > "$toolchain/$name" <<EOF
+          #!/bin/sh
+          set -eu
+          n=\$#
+          skip=0
+          while [ "\$n" -gt 0 ]; do
+            arg=\$1
+            shift
+            n=\$((n - 1))
+            if [ "\$skip" -eq 1 ]; then
+              skip=0
+              continue
+            fi
+            case "\$arg" in
+              --target=*) ;;
+              -target) skip=1 ;;
+              *) set -- "\$@" "\$arg" ;;
+            esac
+          done
+          exec "$zig_bin" $tool -target $target "\$@"
+          EOF
+            chmod +x "$toolchain/$name"
+          done
+          cat > "$toolchain/zig-ar" <<EOF
+          #!/bin/sh
+          exec "$zig_bin" ar "\$@"
+          EOF
+          chmod +x "$toolchain/zig-ar"
+          triple="${arch}_unknown_linux_gnu"
+          upper=$(printf '%s' "$triple" | tr '[:lower:]' '[:upper:]')
+          {
+            echo "CC_${triple}=$toolchain/zig-cc"
+            echo "CXX_${triple}=$toolchain/zig-cxx"
+            echo "AR_${triple}=$toolchain/zig-ar"
+            echo "CARGO_TARGET_${upper}_LINKER=$toolchain/zig-cc"
+          } >> "$GITHUB_ENV"
       - name: Build native library
         shell: bash
         run: |

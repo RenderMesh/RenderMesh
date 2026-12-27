@@ -2,12 +2,14 @@ package io.github.micheanl.rendermesh.test
 
 import io.github.micheanl.rendermesh.RenderAPI
 import io.github.micheanl.rendermesh.RenderDSL
+import io.github.micheanl.rendermesh.ffm.nativeLibraryDiagnostics
 import io.github.micheanl.rendermesh.io.ModelDecodeException
 import java.nio.ByteBuffer
 
 fun main() {
     buildModel()
     decodeModel()
+    nativeLibraryDiagnostics()
     registerFormats()
     decodeCollada()
     lookupTextures()

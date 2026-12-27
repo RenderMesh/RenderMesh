@@ -1,12 +1,69 @@
 _SYSTEMS = {"linux": "linux", "mac os x": "macos", "windows": "windows"}
 _ARCHES = {"amd64": "x86_64", "x86_64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
 _LIBRARIES = {"linux": "librendermesh.so", "macos": "librendermesh.dylib", "windows": "librendermesh.dll"}
+_GLIBC = "2.28"
 
-def _cargo(ctx, root, args):
+def _quote(value):
+    return "'" + value.replace("'", "'\\''") + "'"
+
+def _zig_wrapper(zig, command, target):
+    return "\n".join([
+        "#!/bin/sh",
+        "set -eu",
+        "n=$#",
+        "skip=0",
+        'while [ "$n" -gt 0 ]; do',
+        "  arg=$1",
+        "  shift",
+        "  n=$((n - 1))",
+        '  if [ "$skip" -eq 1 ]; then',
+        "    skip=0",
+        "    continue",
+        "  fi",
+        '  case "$arg" in',
+        "    --target=*) ;;",
+        "    -target) skip=1 ;;",
+        '    *) set -- "$@" "$arg" ;;',
+        "  esac",
+        "done",
+        'exec {} {} -target {} "$@"'.format(_quote(zig), command, target),
+        "",
+    ])
+
+def _linux_toolchain(ctx, arch):
+    triple = arch + "_unknown_linux_gnu"
+    linker = "CARGO_TARGET_" + triple.upper() + "_LINKER"
+    if (
+        ctx.getenv("CC") or
+        ctx.getenv("CXX") or
+        ctx.getenv("AR") or
+        ctx.getenv("CC_" + triple) or
+        ctx.getenv("CXX_" + triple) or
+        ctx.getenv("AR_" + triple) or
+        ctx.getenv(linker)
+    ):
+        return {}
+    zig = ctx.which("zig")
+    if not zig:
+        return {}
+    zig_path = str(zig)
+    zig_target = arch + "-linux-gnu." + _GLIBC
+    ctx.file("zig-cc", _zig_wrapper(zig_path, "cc", zig_target), executable = True)
+    ctx.file("zig-cxx", _zig_wrapper(zig_path, "c++", zig_target), executable = True)
+    ctx.file("zig-ar", '#!/bin/sh\nexec {} ar "$@"\n'.format(_quote(zig_path)), executable = True)
+    cc = str(ctx.path("zig-cc"))
+    return {
+        "CC_" + triple: cc,
+        "CXX_" + triple: str(ctx.path("zig-cxx")),
+        "AR_" + triple: str(ctx.path("zig-ar")),
+        linker: cc,
+    }
+
+def _cargo(ctx, root, args, environment = {}):
     tool = ctx.which("cargo")
     if not tool:
         fail("Install Cargo or specify NATIVE_LIBRARY_DIR")
-    result = ctx.execute([tool] + args, working_directory = str(root), timeout = 1200)
+    result = ctx.execute([tool] + args, working_directory = str(root), environment = environment, timeout = 1200)
     if result.return_code:
         fail(result.stderr)
     return result.stdout
@@ -25,9 +82,11 @@ def _stage(ctx, platform, library):
 
 def _compile(ctx, root):
     os = _SYSTEMS[ctx.os.name]
-    platform = os + "-" + _ARCHES[ctx.os.arch]
+    arch = _ARCHES[ctx.os.arch]
+    platform = os + "-" + arch
     ctx.report_progress("Compiling RenderMesh library for " + platform)
-    messages = _cargo(ctx, root, ["build", "--locked", "--release", "--message-format=json-render-diagnostics"])
+    environment = _linux_toolchain(ctx, arch) if os == "linux" else {}
+    messages = _cargo(ctx, root, ["build", "--locked", "--release", "--message-format=json-render-diagnostics"], environment)
     libraries = []
     for line in messages.splitlines():
         message = json.decode(line)
@@ -65,5 +124,5 @@ def _native(ctx):
 native_library = repository_rule(
     implementation = _native,
     attrs = {"manifest": attr.label(mandatory = True)},
-    environ = ["CARGO_HOME", "CARGO_TARGET_DIR", "RUSTFLAGS", "CC", "CXX"],
+    environ = ["CARGO_HOME", "CARGO_TARGET_DIR", "RUSTFLAGS", "CC", "CXX", "AR"],
 )

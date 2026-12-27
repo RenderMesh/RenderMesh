@@ -36,13 +36,28 @@ final class NativeLibrary {
         Platform platform = Platform.host();
         try {
             Path library = extract(platform.getResource(), platform.getLibrary());
-            SymbolLookup lookup = SymbolLookup.libraryLookup(library, Arena.global());
+            SymbolLookup lookup = openLibrary(library);
             MethodHandle abi = LINKER.downcallHandle(lookup.find("abi_version").orElseThrow(), FunctionDescriptor.of(JAVA_INT));
             int version = (int) abi.invokeExact();
             if (version != ABI) throw new LinkageError("RenderMesh ABI mismatch: " + version + " vs " + ABI);
             return lookup;
         } catch (Throwable error) {
             throw new ExceptionInInitializerError(error);
+        }
+    }
+
+    static SymbolLookup openLibrary(Path library) {
+        Path absolute = library.toAbsolutePath();
+        try {
+            return SymbolLookup.libraryLookup(absolute, Arena.global());
+        } catch (IllegalArgumentException error) {
+            try {
+                System.load(absolute.toString());
+            } catch (UnsatisfiedLinkError cause) {
+                cause.addSuppressed(error);
+                throw cause;
+            }
+            return SymbolLookup.libraryLookup(absolute, Arena.global());
         }
     }
 

@@ -2,6 +2,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
+import struct
 import sys
 import tomllib
 from xml.etree import ElementTree as xml
@@ -15,6 +16,71 @@ PLATFORMS = {
     for system, library in LIBRARIES.items()
     for arch in ("x86_64", "aarch64")
 }
+MAX_GLIBC = (2, 28)
+LINUX_NEEDED = {
+    "ld-linux-aarch64.so.1",
+    "ld-linux-x86-64.so.2",
+    "libc.so.6",
+    "libdl.so.2",
+    "libm.so.6",
+    "libpthread.so.0",
+    "librt.so.1",
+}
+
+
+def cstring(table, offset):
+    return table[offset:table.index(0, offset)].decode("ascii")
+
+
+def check_linux_elf(name, data):
+    if len(data) < 64 or data[:6] != b"\x7fELF\x02\x01":
+        raise ValueError(f"Invalid ELF64 binary: {name}")
+    shoff = struct.unpack_from("<Q", data, 40)[0]
+    shentsize, shnum = struct.unpack_from("<HH", data, 58)
+    sections = [
+        struct.unpack_from("<IIQQQQIIQQ", data, shoff + index * shentsize)
+        for index in range(shnum)
+    ]
+    has_dynamic = False
+    has_verneed = False
+    for _, sh_type, _, _, sh_offset, sh_size, sh_link, sh_info, _, sh_entsize in sections:
+        if sh_type == 6:
+            has_dynamic = True
+            _, _, _, _, str_off, str_size, *_ = sections[sh_link]
+            strings = data[str_off:str_off + str_size]
+            step = sh_entsize or 16
+            for pos in range(sh_offset, sh_offset + sh_size, step):
+                tag, value = struct.unpack_from("<qQ", data, pos)
+                if tag == 0:
+                    break
+                if tag == 1:
+                    dependency = cstring(strings, value)
+                    if dependency not in LINUX_NEEDED:
+                        raise ValueError(f"Unexpected Linux dependency in {name}: {dependency}")
+        elif sh_type == 0x6FFFFFFE:
+            has_verneed = True
+            _, _, _, _, str_off, str_size, *_ = sections[sh_link]
+            strings = data[str_off:str_off + str_size]
+            entry = sh_offset
+            for _ in range(sh_info):
+                _, count, _, aux_offset, next_offset = struct.unpack_from("<HHIII", data, entry)
+                aux = entry + aux_offset
+                for _ in range(count):
+                    _, _, _, vna_name, vna_next = struct.unpack_from("<IHHII", data, aux)
+                    version = cstring(strings, vna_name)
+                    if version.startswith("GLIBC_"):
+                        suffix = version.removeprefix("GLIBC_")
+                        parts = suffix.split(".")
+                        if not all(part.isdigit() for part in parts) or tuple(int(part) for part in parts[:2]) > MAX_GLIBC:
+                            raise ValueError(f"Unsupported glibc version in {name}: {version}")
+                    if not vna_next:
+                        break
+                    aux += vna_next
+                if not next_offset:
+                    break
+                entry += next_offset
+    if not has_dynamic or not has_verneed:
+        raise ValueError(f"Missing ELF metadata in {name}")
 
 
 def digest(file):
@@ -37,6 +103,8 @@ def check_jar(path, mod, version):
                 native = jar.read(name)
                 if not native or sha256(native).hexdigest() != jar.read(name + ".sha256").decode().strip():
                     raise ValueError(f"Invalid native library: {name}")
+                if name.endswith(".so"):
+                    check_linux_elf(name, native)
             jar.getinfo("META-INF/licenses/native-notices.txt")
         else:
             included = {i["file"] for i in info["jars"]}
