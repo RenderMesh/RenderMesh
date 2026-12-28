@@ -3,3 +3,6 @@ build --java_runtime_version=remotejdk_25
 build --tool_java_language_version=25
 build --tool_java_runtime_version=remotejdk_25
 build --symlink_prefix=out/bazel-
+build --compilation_mode=opt
+build --@rules_rust//rust/settings:lto=thin
+build --@rules_rust//rust/settings:codegen_units=1

@@ -1,9 +1,11 @@
 load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
 load("@minecraft//:release.bzl", "GAME_VERSION")
+load("@natives//:files.bzl", "PREBUILT")
 load("@release//:release.bzl", "VERSION")
 load("@rules_java//java:defs.bzl", "java_import")
 load("@rules_kotlin//kotlin:core.bzl", "kt_kotlinc_options")
 load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_library", "kt_jvm_test")
+load("//build_defs:native.bzl", "native_jar")
 
 exports_files(
     ["LICENSE"],
@@ -60,10 +62,10 @@ kt_jvm_library(
         "Implementation-Version: " + VERSION,
     ],
     module_name = "rendermesh",
+    resource_jars = [":native_resources"],
     resources = [
         "LICENSE",
         ":fabric_metadata",
-        "@natives//:resources",
     ] + glob(
         ["src/main/resources/**"],
         exclude = ["src/main/resources/fabric.mod.json"],
@@ -104,4 +106,20 @@ kt_jvm_test(
     kotlinc_opts = ":kotlin",
     main_class = "io.github.micheanl.rendermesh.test.RenderMeshTestKt",
     deps = ["@minecraft//:joml"],
+)
+
+alias(
+    name = "native",
+    actual = "//src/main/rust:rendermesh",
+)
+
+test_suite(
+    name = "native_test",
+    tests = ["//src/main/rust:native_test"],
+)
+
+native_jar(
+    name = "native_resources",
+    library = ":native",
+    prebuilt = PREBUILT,
 )

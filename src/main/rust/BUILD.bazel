@@ -1,0 +1,24 @@
+load("@crates//:crates.bzl", "all_crate_deps")
+load("@rules_rust//rust:defs.bzl", "rust_shared_library", "rust_test")
+
+package(default_visibility = ["//:__pkg__"])
+
+rust_shared_library(
+    name = "rendermesh",
+    srcs = glob(["**/*.rs"]),
+    lib_name = select({
+        "@platforms//os:windows": "librendermesh",
+        "//conditions:default": "rendermesh",
+    }),
+    rustc_flags = ["-Dunsafe-op-in-unsafe-fn"] + select({
+        "@platforms//os:linux": ["-Clink-arg=-Wl,-z,defs"],
+        "//conditions:default": [],
+    }),
+    deps = all_crate_deps(package_name = ""),
+)
+
+rust_test(
+    name = "native_test",
+    size = "small",
+    crate = ":rendermesh",
+)
