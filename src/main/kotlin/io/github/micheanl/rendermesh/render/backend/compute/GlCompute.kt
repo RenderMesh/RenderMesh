@@ -2,7 +2,7 @@ package io.github.micheanl.rendermesh.render.backend.compute
 
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.renderpearl.api.buffers.GpuBuffer
-import io.github.micheanl.rendermesh.hooks.opengl.GlBufferAccess
+import io.github.micheanl.rendermesh.mixins.opengl.GlBufferAccess
 import io.github.micheanl.rendermesh.render.pipeline.ShaderAssets
 import java.nio.ByteBuffer
 import org.lwjgl.opengl.GL

@@ -1,4 +1,4 @@
 interface:
   display_name: "RenderMesh"
-  short_description: "Load, animate and collide models in a Fabric mod"
-  default_prompt: "Use $rendermesh to integrate a model into my Fabric mod and test its lifetime and physics."
+  short_description: "Render and sync 3D models in Fabric mods"
+  default_prompt: "Use $rendermesh to add a server-owned model with animation, physics and collisions to my Fabric mod and verify late joins."

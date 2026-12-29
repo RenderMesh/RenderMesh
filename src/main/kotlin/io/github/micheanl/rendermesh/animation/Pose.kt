@@ -105,6 +105,8 @@ class Pose(val skeleton: Skeleton) {
 
     internal fun write(output: ByteBuffer, stride: Int) = update().write(output, stride)
 
+    internal fun localDelta(joint: Int, out: Matrix4f) = update().localDelta(joint, out)
+
     fun matrix(joint: Int): Matrix4fc = update().matrix(joint)
 
     fun jointTransform(joint: Int, out: Matrix4f): Matrix4f {

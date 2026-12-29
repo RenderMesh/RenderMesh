@@ -1,28 +1,58 @@
 ---
 name: rendermesh
-description: Integrate RenderMesh into a developer's Java or Kotlin Fabric mod. Use for importing models, drawing world instances, animation, model lifetimes, solid hitboxes, dropped items, player movement, projectile impacts, rigid bodies, cloth and collision testing. Check the installed JAR before generating calls.
+description: Integrate RenderMesh in Java or Kotlin Fabric mods. Use for 3D assets, client rendering, server-authoritative multiplayer models, animation, physical motion, hitboxes, projectile effects, rigid bodies and cloth.
 ---
 
 # RenderMesh for mod authors
 
-Work in the consuming mod. Read its build file, Fabric metadata and lifecycle code. Keep the project's build system and existing client/server split.
+Work in the consuming mod. Check its resolved RenderMesh JAR, Fabric
+entrypoints, asset paths and level lifecycle. Follow the project's existing
+build system.
 
-## Identify the actual API
+## Identify the available API
 
-The Maven coordinate starts with `io.github.rendermesh`. The JVM import prefix is `io.github.micheanl.rendermesh`. The Fabric mod ID is `rendermesh`. Check the resolved artifact or checkout, especially for locally built JARs that still use a release filename.
+The Maven group is `io.github.rendermesh`, the JVM package is
+`io.github.micheanl.rendermesh`, and the Fabric mod ID is `rendermesh`.
+Published and development JARs can have identical filenames.
+[Check the classes and methods](references/versions.md) before generating calls.
 
-- **Published 0.2.3** supports `RenderAPI.load`, `RenderDSL.model`, `RenderScene.upload`, `ModelBatch.instance`, animation, simulation and collision queries. Start with [the stable API](references/versions.md).
-- **Development build** adds `PlacedModel`, `CollisionField`, `WorldCollisions`, `ModelCollisions` and `PhysicsBody`. Check the classes exist before using the examples. Keep the JVM and native code from the same build. A released 0.2.3 native library uses ABI 6, while these extensions require ABI 7.
+- Published 0.2.3 uses ABI 6. It supports CPU loading, the model DSL, batch
+  rendering, animation, simulation and collision queries.
+- The development build uses ABI 7. Check specifically for `world.WorldModels`
+  and `world.SyncedModel` before selecting multiplayer. Earlier development
+  snapshots can have the same ABI with fewer features. Keep the Java, Kotlin and
+  native components from one build.
 
-## Choose an integration
+## Choose the owner
 
-1. For file inspection, use `RenderAPI().load(path).use { ... }` or Java try-with-resources. Test a real asset and inspect the actual animation names. Retain its sibling buffers and textures.
-2. For a single client object, use [Kotlin](examples/RenderMeshExample.kt) or [Java](examples/RenderMeshJavaExample.java). Place it once after the level becomes available. Advance animation in seconds. Close it on the render thread when the level unloads. For many copies, share a batch and use the [instancing pattern](references/versions.md).
-3. For a physical object, start with [CollisionExample.kt](examples/CollisionExample.kt) and [the collision guide](references/collisions.md). Choose the side that owns simulation before adding callbacks. Keep server simulation independent of the graphics device.
-4. For repeated sweeps through unchanged boxes, prepare a `CollisionField` once. Rebuild after geometry changes. Query the level directly for changing block shapes.
+1. **Shared game object**
+   Use the [multiplayer guide](references/multiplayer.md) and the
+   [Kotlin](examples/MultiplayerExample.kt) or
+   [Java](examples/MultiplayerJavaExample.java) example. Spawn once on the
+   server thread. Let RenderMesh maintain the clients, collisions and animation
+   clock. Keep the returned handle and close it when the object goes away.
+2. **Client decoration**
+   Use [Kotlin](examples/RenderMeshExample.kt) or
+   [Java](examples/RenderMeshJavaExample.java) for a single local placement.
+   Advance playback in seconds. Close it on the render thread. For many copies
+   sharing a pose, [share a batch](references/versions.md).
+3. **Custom simulation or existing transport**
+   Use the [low-level collision guide](references/collisions.md) and
+   [manual body example](examples/CollisionExample.kt). Give each collider and
+   physics step exactly one owner.
+4. **Inspection**
+   Load the asset with `RenderAPI().load(path).use { ... }` or Java
+   try-with-resources. Read the actual clip names. Retain adjacent buffers,
+   materials and textures.
 
-## Verify from the caller
+## Verify the integration
 
-Compile using the consuming project's real dependency graph. Exercise CPU loading separately from GPU placement. Check cleanup on level change, a missing file, an unknown clip and a missing texture. For collision changes, test a thin obstacle, a fast projectile, an intervening vanilla block, removal of the collider and two different dimensions.
+Compile against the consumer's dependency graph. Exercise loading without
+graphics. For multiplayer, verify late join, a moving body, one projectile
+impulse, tracking changes, dimension changes and removal. Ensure dedicated
+server code never imports client rendering classes. Keep gameplay decisions on
+the server.
 
-Follow the host's launch policy. Report which behaviors were measured in a game, tested on the JVM, or only compiled. Keep world tests in a disposable save. Never include user models, authentication tokens or private world data in generated examples.
+Follow the host's launch policy. Use disposable worlds. Report which paths ran
+in game, passed without a client, or only compiled. Keep private assets, world
+data and credentials out of examples.

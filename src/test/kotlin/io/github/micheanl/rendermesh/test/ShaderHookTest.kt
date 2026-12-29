@@ -17,7 +17,7 @@ private fun AnnotationValue.text() = (this as AnnotationValue.OfString).stringVa
 internal fun shaderHooks() {
     aetheriumSceneHooks()
     for ((loader, root) in listOf("Iris" to "net/irisshaders/iris", "Aetherium" to "dev/spacebod/aetherium/shaders")) {
-        val mixin = shaderClass("io/github/micheanl/rendermesh/hooks/shader/${loader}ProgramSetMixin")
+        val mixin = shaderClass("io/github/micheanl/rendermesh/mixins/shader/${loader}ProgramSetMixin")
         val hook = mixin.methods().flatMap {
             it.findAttribute(Attributes.runtimeVisibleAnnotations()).orElse(null)?.annotations().orEmpty()
         }.single { it.className().stringValue() == "Lorg/spongepowered/asm/mixin/injection/ModifyArgs;" }
@@ -41,7 +41,7 @@ private fun aetheriumSceneHooks() {
     }
     fun hook(mixin: String, target: String, phase: String = "RETURN") {
         check("\"shader.$mixin\"" in config) { "$mixin missing from the client mixins" }
-        val hooks = shaderClass("io/github/micheanl/rendermesh/hooks/shader/$mixin").methods().flatMap {
+        val hooks = shaderClass("io/github/micheanl/rendermesh/mixins/shader/$mixin").methods().flatMap {
             it.findAttribute(Attributes.runtimeVisibleAnnotations()).orElse(null)?.annotations().orEmpty()
         }.filter { it.className().stringValue() == "Lorg/spongepowered/asm/mixin/injection/Inject;" }
         val injector = hooks.single { it.element("method").single().text() == target }
@@ -70,7 +70,7 @@ private fun aetheriumSceneHooks() {
     check(stages.indexOf("afterOpaque") < stages.indexOf("executeClassicTransparency"))
     check("shader.AetheriumShadowMixin" in config)
     val shadows = shaderClass("$root/shaders/engine/ShadowFrame")
-    val mixin = shaderClass("io/github/micheanl/rendermesh/hooks/shader/AetheriumShadowMixin")
+    val mixin = shaderClass("io/github/micheanl/rendermesh/mixins/shader/AetheriumShadowMixin")
     val shadowHook = mixin.methods().flatMap {
         it.findAttribute(Attributes.runtimeVisibleAnnotations()).orElse(null)?.annotations().orEmpty()
     }.single { it.className().stringValue() == "Lorg/spongepowered/asm/mixin/injection/ModifyArg;" }

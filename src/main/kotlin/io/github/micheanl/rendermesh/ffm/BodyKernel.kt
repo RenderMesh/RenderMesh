@@ -7,15 +7,16 @@ import org.joml.Vector3d
 
 internal class BodyKernel(local: Aabb) {
     private val region = Arena.ofAuto()
-    private val shape = region.allocate(BLOCK_BYTES.toLong(), 8)
+    private val parts = MotionKernel.Boxes()
+    private var shape = parts.set(local, null)
     private val frame = region.allocate(12L * Double.SIZE_BYTES, 8)
     private val output = region.allocate(7L * Double.SIZE_BYTES, 8)
     private val values = frame.asByteBuffer().order(LITTLE_ENDIAN)
     private val result = output.asByteBuffer().order(LITTLE_ENDIAN)
     private val boxes = MotionKernel.Boxes()
 
-    init {
-        shape.asByteBuffer().order(LITTLE_ENDIAN).block(local)
+    fun reshape(local: List<Aabb>) {
+        shape = parts.set(null, local)
     }
 
     val grounded get() = result.getDouble(48) != 0.0

@@ -82,7 +82,7 @@ jobs:
         run: |
           export NATIVE_LIBRARY_DIR="$PWD/out/native"
           bazel build --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error //:rendermesh
-          bazel test --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error --test_output=errors //:rendermesh_test //:minecraft_test //:examples_test //tools:clean_test //tools:launcher_test
+          bazel test --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error --test_output=errors //:rendermesh_test //:world_test //:examples_test //tools:clean_test //tools:launcher_test
           jar="out/$(bazel cquery --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error --output=files //:mod_file)"
           python3 .github/scripts/distribution.py "$jar" out/dist
           (cd out/dist && sha256sum -c SHA256SUMS)

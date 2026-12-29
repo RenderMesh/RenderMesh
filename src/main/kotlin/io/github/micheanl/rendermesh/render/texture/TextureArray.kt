@@ -6,7 +6,7 @@ import com.mojang.renderpearl.api.textures.GpuTexture
 import com.mojang.renderpearl.api.textures.GpuTextureView
 import com.mojang.renderpearl.backend.api.GpuDeviceBackend
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice
-import io.github.micheanl.rendermesh.hooks.frontend.DeviceAccess
+import io.github.micheanl.rendermesh.mixins.frontend.DeviceAccess
 import io.github.micheanl.rendermesh.render.backend.opengl.GlTextureArray
 import io.github.micheanl.rendermesh.render.backend.vulkan.VulkanTextureArray
 import io.github.micheanl.rendermesh.render.resource.GpuResources

@@ -11,6 +11,12 @@
   },
   "environment": "*",
   "entrypoints": {
+    "main": [
+      {
+        "adapter": "kotlin",
+        "value": "io.github.micheanl.rendermesh.bootstrap.WorldEntrypoint"
+      }
+    ],
     "client": [
       {
         "adapter": "kotlin",

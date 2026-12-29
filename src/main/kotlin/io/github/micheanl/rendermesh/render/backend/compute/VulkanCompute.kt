@@ -2,7 +2,7 @@ package io.github.micheanl.rendermesh.render.backend.compute
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice
-import io.github.micheanl.rendermesh.hooks.vulkan.ComputeAccess
+import io.github.micheanl.rendermesh.mixins.vulkan.ComputeAccess
 import io.github.micheanl.rendermesh.render.pipeline.ShaderAssets
 import java.nio.ByteBuffer
 import org.lwjgl.system.MemoryStack

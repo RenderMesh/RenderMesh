@@ -135,20 +135,23 @@ native_jar(
 )
 
 java_import(
-    name = "minecraft_test_runtime",
+    name = "world_test_runtime",
     testonly = True,
-    jars = ["@minecraft//:client"],
+    jars = [
+        "@minecraft//:fabric",
+        "@minecraft_server//:server",
+    ],
 )
 
 kt_jvm_test(
-    name = "minecraft_test",
+    name = "world_test",
     size = "small",
-    srcs = glob(["src/test/minecraft/*.kt"]),
+    srcs = glob(["src/test/world/*.kt"]),
     associates = [":rendermesh"],
     jvm_flags = ["--enable-native-access=ALL-UNNAMED"],
     kotlinc_opts = ":kotlin",
-    main_class = "io.github.micheanl.rendermesh.minecraft.WorldCollisionsTestKt",
-    runtime_deps = [":minecraft_test_runtime"],
+    main_class = "io.github.micheanl.rendermesh.world.WorldCollisionsTestKt",
+    runtime_deps = [":world_test_runtime"],
     deps = [
         "@minecraft//:compile",
         "@minecraft//:joml",

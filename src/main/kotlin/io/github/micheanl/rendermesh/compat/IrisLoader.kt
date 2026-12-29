@@ -2,7 +2,7 @@ package io.github.micheanl.rendermesh.compat
 
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.renderpearl.api.textures.FilterMode
-import io.github.micheanl.rendermesh.hooks.shader.EntityPipelineAccess
+import io.github.micheanl.rendermesh.mixins.shader.EntityPipelineAccess
 import io.github.micheanl.rendermesh.render.pipeline.ShaderAssets
 import net.irisshaders.iris.Iris
 import net.irisshaders.iris.api.v0.IrisApi

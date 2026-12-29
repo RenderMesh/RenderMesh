@@ -3,7 +3,7 @@ package io.github.micheanl.rendermesh.render.backend.compute
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.renderpearl.api.buffers.GpuBuffer
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice
-import io.github.micheanl.rendermesh.hooks.frontend.DeviceAccess
+import io.github.micheanl.rendermesh.mixins.frontend.DeviceAccess
 import java.nio.ByteBuffer
 import java.util.function.Supplier
 

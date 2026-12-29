@@ -2,8 +2,8 @@ package io.github.micheanl.rendermesh
 
 import io.github.micheanl.rendermesh.bootstrap.ClientEntrypoint
 import io.github.micheanl.rendermesh.collision.Aabb
-import io.github.micheanl.rendermesh.minecraft.ModelCollider
-import io.github.micheanl.rendermesh.minecraft.WorldCollisions
+import io.github.micheanl.rendermesh.world.ModelCollider
+import io.github.micheanl.rendermesh.world.WorldCollisions
 import io.github.micheanl.rendermesh.render.resource.GpuResources
 import io.github.micheanl.rendermesh.scene.RenderScene
 import io.github.micheanl.rendermesh.scene.configureOrClose

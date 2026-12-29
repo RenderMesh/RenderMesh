@@ -61,22 +61,32 @@ fn swept(body: Block, delta: DVec3) -> Block {
 }
 
 pub(super) fn first(
-    body: Block,
+    parts: &[Block],
+    position: DVec3,
     delta: DVec3,
     walls: &[Block],
     time: impl Fn(usize, f64) -> f64,
-) -> Option<(usize, f64)> {
-    let region = swept(body, delta);
+) -> Result<Option<(usize, f64)>> {
     let mut hit = Hit {
         axis: None,
         time: 1.0,
     };
-    for wall in walls {
-        if region.overlaps(wall) {
-            hit.consider(body, delta, wall, &time);
+    for part in parts {
+        let body = Block {
+            min: part.min + position,
+            max: part.max + position,
+        };
+        if !body.valid() {
+            return Err(Error::Input);
+        }
+        let region = swept(body, delta);
+        for wall in walls {
+            if region.overlaps(wall) {
+                hit.consider(body, delta, wall, &time);
+            }
         }
     }
-    hit.axis.map(|axis| (axis, hit.time))
+    Ok(hit.axis.map(|axis| (axis, hit.time)))
 }
 
 pub fn solve(parts: &[u8], obstacles: &[u8], request: &[u8], output: &mut [u8]) -> Result<usize> {

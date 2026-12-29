@@ -14,7 +14,7 @@ class PackModels @JvmOverloads constructor(
     @JvmOverloads
     fun load(id: Identifier, pbrFormat: PbrFormat? = textureFormat(), materialVariant: String? = null): Model =
         loader.load(id.toString(), pbrFormat, materialVariant) { name ->
-            resources.getResource(resolve(id, name)).orElse(null)?.open()
+            resources.getResource(resolveModelResource(id, name)).orElse(null)?.open()
         }
 
     fun textureFormat(): PbrFormat? {
@@ -28,27 +28,27 @@ class PackModels @JvmOverloads constructor(
         }
     }
 
-    private fun resolve(model: Identifier, name: String): Identifier {
-        val direct = if (':' in name) Identifier.parse(name) else null
-        val path = direct?.path ?: name
-        require(path.isNotEmpty() && !path.startsWith('/')) { "Invalid model resource: $name" }
-        val folder = if (direct == null) model.path.substringBeforeLast('/', "") else ""
-        val segments = ArrayList<String>()
-        for (part in "$folder/$path".split('/')) {
-            when (part) {
-                "", "." -> continue
-                ".." -> {
-                    require(segments.isNotEmpty()) { "Resource outside namespace: $name" }
-                    segments.removeLast()
-                }
-                else -> segments.add(part)
-            }
-        }
-        require(segments.isNotEmpty()) { "Empty model resource: $name" }
-        return (direct ?: model).withPath(segments.joinToString("/"))
-    }
-
     private companion object {
         val FORMAT: Identifier = Identifier.withDefaultNamespace("optifine/texture.properties")
     }
+}
+
+internal fun resolveModelResource(model: Identifier, name: String): Identifier {
+    val direct = if (':' in name) Identifier.parse(name) else null
+    val path = direct?.path ?: name
+    require(path.isNotEmpty() && !path.startsWith('/')) { "Invalid model resource: $name" }
+    val folder = if (direct == null) model.path.substringBeforeLast('/', "") else ""
+    val segments = ArrayList<String>()
+    for (part in "$folder/$path".split('/')) {
+        when (part) {
+            "", "." -> continue
+            ".." -> {
+                require(segments.isNotEmpty()) { "Resource outside namespace: $name" }
+                segments.removeLast()
+            }
+            else -> segments.add(part)
+        }
+    }
+    require(segments.isNotEmpty()) { "Empty model resource: $name" }
+    return (direct ?: model).withPath(segments.joinToString("/"))
 }

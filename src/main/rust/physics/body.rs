@@ -5,7 +5,7 @@ use glam::DVec3;
 const CONTACT: f64 = 1e-6;
 
 struct Body<'a> {
-    local: Block,
+    local: &'a [Block],
     walls: &'a [Block],
     position: DVec3,
     velocity: DVec3,
@@ -86,16 +86,14 @@ impl Flight {
 }
 
 impl Body<'_> {
-    fn bounds(&self) -> Result<Block> {
-        let bounds = Block {
-            min: self.local.min + self.position,
-            max: self.local.max + self.position,
-        };
-        bounds.valid().then_some(bounds).ok_or(Error::Input)
-    }
-
     fn supported(&self) -> Result<bool> {
-        let hit = motion::first(self.bounds()?, DVec3::NEG_Y * CONTACT, self.walls, |_, t| t);
+        let hit = motion::first(
+            self.local,
+            self.position,
+            DVec3::NEG_Y * CONTACT,
+            self.walls,
+            |_, t| t,
+        )?;
         Ok(hit.is_some_and(|(axis, _)| axis == 1))
     }
 
@@ -120,9 +118,10 @@ impl Body<'_> {
             if !delta.is_finite() {
                 return Err(Error::Input);
             }
-            let collision = motion::first(self.bounds()?, delta, self.walls, |axis, t| {
-                flight.crossing(axis, span, delta[axis], t)
-            });
+            let collision =
+                motion::first(self.local, self.position, delta, self.walls, |axis, t| {
+                    flight.crossing(axis, span, delta[axis], t)
+                })?;
             let apex = span < remaining;
             let elapsed = collision.map_or(span, |(_, fraction)| span * fraction);
             self.position += flight.travel(elapsed);
@@ -168,9 +167,10 @@ impl Body<'_> {
 }
 
 pub fn advance(local: &[u8], obstacles: &[u8], frame: &[u8], out: &mut [u8]) -> Result<usize> {
-    let &[bounds] = Block::parse(local)? else {
+    let local = Block::parse(local)?;
+    if local.is_empty() {
         return Err(Error::Layout);
-    };
+    }
     let walls = Block::parse(obstacles)?;
     let params = bytemuck::try_from_bytes::<[f64; 12]>(frame).map_err(|_| Error::Layout)?;
     let &[
@@ -199,7 +199,7 @@ pub fn advance(local: &[u8], obstacles: &[u8], frame: &[u8], out: &mut [u8]) -> 
     }
     let result = bytemuck::try_from_bytes_mut::<[f64; 7]>(out).map_err(|_| Error::Layout)?;
     let mut body = Body {
-        local: bounds,
+        local,
         walls,
         position: DVec3::new(x, y, z),
         velocity: DVec3::new(vx, vy, vz),
@@ -236,7 +236,7 @@ mod tests {
                     let time = fraction * dt;
                     let height = -vy * time + 9.81 * time * time / 2.;
                     let mut body = Body {
-                        local,
+                        local: &[local],
                         walls: &[floor],
                         position: DVec3::Y * height,
                         velocity: DVec3::new(1., vy, 0.),
@@ -290,6 +290,45 @@ mod tests {
                 for (a, b) in actual.into_iter().zip(reference) {
                     assert!((a - b).abs() < 1e-8, "{drag} {steps} {a} != {b}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn compound_sweeps_and_support_respect_gaps() {
+        let leg = |z: f64| Block {
+            min: DVec3::new(-0.25, 0., z - 0.25),
+            max: DVec3::new(0.25, 1., z + 0.25),
+        };
+        let post = Block {
+            min: DVec3::splat(-0.25),
+            max: DVec3::splat(0.25),
+        };
+        let mut actual = [0.0f64; 7];
+        for index in -16_i32..=16 {
+            let z = f64::from(index) / 8.;
+            let mut legs = [leg(z - 1.), leg(z + 1.)];
+            let touches = (z.abs() - 1.).abs() < 0.5;
+            for _ in 0..2 {
+                let moving = [-2.0f64, 0., 0., 4., 0., 0., 1., 0., 0., 0., 0., 1.];
+                advance(
+                    bytes_of(&legs),
+                    bytes_of(&post),
+                    bytes_of(&moving),
+                    bytes_of_mut(&mut actual),
+                )
+                .unwrap();
+                assert_eq!(actual[0], if touches { -0.5 } else { 2.0 });
+                let resting = [0.0f64, 0.25, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
+                advance(
+                    bytes_of(&legs),
+                    bytes_of(&post),
+                    bytes_of(&resting),
+                    bytes_of_mut(&mut actual),
+                )
+                .unwrap();
+                assert_eq!(actual[6], f64::from(touches));
+                legs.reverse();
             }
         }
     }

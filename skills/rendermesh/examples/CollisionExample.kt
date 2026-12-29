@@ -1,11 +1,11 @@
 package example
 
 import io.github.micheanl.rendermesh.collision.Aabb
-import io.github.micheanl.rendermesh.minecraft.ImpactEffects
-import io.github.micheanl.rendermesh.minecraft.ImpactListener
-import io.github.micheanl.rendermesh.minecraft.ModelCollisions
-import io.github.micheanl.rendermesh.minecraft.PhysicsBody
-import io.github.micheanl.rendermesh.minecraft.WorldCollisions
+import io.github.micheanl.rendermesh.world.ImpactEffects
+import io.github.micheanl.rendermesh.world.ImpactListener
+import io.github.micheanl.rendermesh.world.ModelCollisions
+import io.github.micheanl.rendermesh.world.PhysicsBody
+import io.github.micheanl.rendermesh.world.WorldCollisions
 import net.minecraft.server.level.ServerLevel
 import org.joml.Vector3d
 

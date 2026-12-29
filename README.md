@@ -154,16 +154,27 @@ For the [Khronos BoomBox sample](https://github.com/KhronosGroup/glTF-Sample-Ass
 > [!NOTE]
 > The following APIs are in development. The published 0.2.3 library uses ABI 6. Build the JVM and Rust parts together for ABI 7.
 
-Place a resource on the client render thread after a level opens. The handle owns the uploaded batch and model. Close it on the same thread when the level unloads.
+### Multiplayer
+
+Spawn once on the server thread. RenderMesh sends the current state to tracking players, including newcomers. The server advances the animation clock, resolves collisions and applies projectile impulses.
 
 ```kotlin
-val cart = RenderAPI().placeResource("demo:models/cart.glb", 8.0, 64.0, 12.0)
-cart.play("Roll", loop = true)
+import io.github.micheanl.rendermesh.world.spawnModel
+import net.minecraft.server.level.ServerLevel
+
+fun spawnCart(level: ServerLevel) = level.spawnModel("demo:models/cart.glb", 8.0, 64.0, 12.0) {
+    play("Roll")
+    physics(mass = 3.0, rebound = 0.2)
+}
 ```
 
-Advance playback with `cart.advance(elapsedSeconds)`. Use the [Kotlin](skills/rendermesh/examples/RenderMeshExample.kt) or [Java](skills/rendermesh/examples/RenderMeshJavaExample.java) consumer for an end-to-end example.
+Use your model's ID and clip name. Package the asset on both sides. Keep the returned handle and call `close()` when removing the cart. The library also supports animated hitboxes, rigid rigs and cloth. See the [multiplayer guide](https://github.com/RenderMesh/RenderMesh/wiki/Multiplayer) and the compiled [Kotlin](skills/rendermesh/examples/MultiplayerExample.kt) and [Java](skills/rendermesh/examples/MultiplayerJavaExample.java) examples.
 
-To make an object solid, register its bounds with `ModelCollisions.register` in the owning level. [CollisionExample.kt](skills/rendermesh/examples/CollisionExample.kt) shows a server-side body that receives arrow momentum and emits particles. The host mod synchronizes transforms and registrations between server and client. See [world physics](https://github.com/RenderMesh/RenderMesh/wiki/World-Physics) for movement, effects and lifecycle details.
+### Client placement and custom physics
+
+For a local decoration, call `RenderAPI().placeResource(id, x, y, z)` on the render thread. Advance its animation with `advance(elapsedSeconds)` and close it on that thread. See the [Kotlin](skills/rendermesh/examples/RenderMeshExample.kt) and [Java](skills/rendermesh/examples/RenderMeshJavaExample.java) examples.
+
+For manual collision registration and simulation, see [CollisionExample.kt](skills/rendermesh/examples/CollisionExample.kt) and [world physics](https://github.com/RenderMesh/RenderMesh/wiki/World-Physics). These low-level handles stay local to the owning level.
 
 For AI-assisted integration, copy the entire [developer skill](skills/rendermesh/) into the consumer tool's skills directory, or give the tool [SKILL.md](skills/rendermesh/SKILL.md) and its linked examples. The examples are compiled against the public library in CI.
 

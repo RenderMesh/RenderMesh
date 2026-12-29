@@ -2,7 +2,14 @@
 
 ## Who owns the object?
 
-Register gameplay solids on the server thread. Use the same world-space bounds on the client for player prediction. The library keeps each level's registry local. The host mod owns spawning, replication, saving and removal. Send authoritative transforms to the render thread using its usual networking path.
+For a shared model, prefer [server-owned world models](multiplayer.md). A
+managed physics body automatically receives projectile momentum and sends its
+state to tracking clients.
+
+The low-level calls below register geometry in one level only. Use them for
+custom simulation or when a mod already manages transport. Register gameplay
+solids on the server thread. Supply the same geometry on the client for player
+prediction and close both registrations on removal.
 
 | Task | Entry point | Contract |
 | --- | --- | --- |
@@ -14,12 +21,27 @@ Register gameplay solids on the server thread. Use the same world-space bounds o
 | Physical motion | `PhysicsBody(world, local, mass, handle)` | Position in blocks, velocity in blocks per second, elapsed time in seconds. |
 | Rigid bodies and cloth | `world.update(simulation, root, dt, area)` | Supply a conservative region covering the simulated parts and their travel. |
 
-`PlacedModel.worldBounds()` encloses the transformed rest mesh. It is conservative under rotation. It cannot describe individual animated limbs. Use `ModelHitboxes.measure(model)` and a posed `CollisionRig` for finer contacts. Avoid including an object's own registration in its sweep. Set `world.ignored` or pass the handle to `PhysicsBody`.
+`PlacedModel.worldBounds()` encloses the transformed rest mesh. It is
+conservative under rotation. It cannot describe individual animated limbs. Use
+`ModelHitboxes.measure(model)` and a posed `CollisionRig` for finer contacts.
+Avoid including an object's own registration in its sweep. Set `world.ignored`
+or pass the handle to `PhysicsBody`.
 
 ## Impact handling
 
-The [server example](../examples/CollisionExample.kt) handles a projectile impulse and a sound/particle burst. The listener receives the entity, contact point, outward normal, incoming movement in blocks per tick and a projectile flag. `PhysicsBody.impact` converts a projectile's input to blocks per second. Assign impulses explicitly to avoid treating every brush against the object as a hit.
+The [server example](../examples/CollisionExample.kt) handles a projectile
+impulse and a sound/particle burst. The listener receives the entity, contact
+point, outward normal, incoming movement in blocks per tick and a projectile
+flag. `PhysicsBody.impact` converts a projectile's input to blocks per second.
+Assign impulses explicitly to avoid treating every brush against the object as a
+hit.
 
-On the client, call `placed.collideIn(clientLevel)` once for a placement. Its handle follows `moveTo` and `moveBy`. Call `placed.syncBounds()` after editing the transform directly. Closing the placement removes the handle.
+For a manual client placement, call `placed.collideIn(clientLevel)` once. Its
+handle follows `moveTo` and `moveBy`. Call `placed.syncBounds()` after editing
+the transform directly. Closing the placement removes the handle.
 
-A dropped item is an entity. An item in a player's inventory has no independent world volume. Normal entity movement and the vanilla projectile sweep paths are covered. Teleportation, spectators, noclip and custom projectiles that bypass those paths require their own integration. Choose short local queries and check unloaded chunks at world boundaries.
+A dropped item is an entity. An item in a player's inventory has no independent
+world volume. Normal entity movement and the vanilla projectile sweep paths are
+covered. Teleportation, spectators, noclip and custom projectiles that bypass
+those paths require their own integration. Choose short local queries and check
+unloaded chunks at world boundaries.

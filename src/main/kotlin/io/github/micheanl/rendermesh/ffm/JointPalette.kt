@@ -93,6 +93,11 @@ internal class JointPalette(private val size: Int) {
     var active = false
         private set
 
+    fun localDelta(index: Int, out: Matrix4f): Matrix4f {
+        val offset = Objects.checkIndex(index, size) * MATRIX_BYTES
+        return if (local.getFloat(offset + MATRIX_BYTES - Float.SIZE_BYTES) == 0f) out.identity() else out.set(offset, local)
+    }
+
     fun set(index: Int, delta: Matrix4fc): Boolean {
         val offset = Objects.checkIndex(index, size) * MATRIX_BYTES
         val empty = local.getFloat(offset + MATRIX_BYTES - Float.SIZE_BYTES) == 0f

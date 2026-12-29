@@ -8,6 +8,7 @@ import io.github.micheanl.rendermesh.ffm.RigidWorld
 import io.github.micheanl.rendermesh.simulation.cloth.ClothSimulation
 import io.github.micheanl.rendermesh.render.GuiModelRenderer
 import io.github.micheanl.rendermesh.scene.RenderScene
+import io.github.micheanl.rendermesh.world.client.ClientModels
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry
@@ -23,7 +24,11 @@ object ClientEntrypoint : ClientModInitializer {
         RigidWorld.accelerator = GpuRig::create
         EntityFeature.register()
         PictureInPictureRendererRegistry.register { GuiModelRenderer() }
-        LevelExtractionEvents.END_EXTRACTION.register { scene.extract(it) }
+        ClientModels.register(scene)
+        LevelExtractionEvents.END_EXTRACTION.register {
+            ClientModels.extract(it.level())
+            scene.extract(it)
+        }
         LevelRenderEvents.COLLECT_SUBMITS.register {
             if (GameCamera.capture(it.levelState().cameraRenderState)) scene.collect(it)
         }

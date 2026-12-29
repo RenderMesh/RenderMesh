@@ -1,8 +1,8 @@
 package io.github.micheanl.rendermesh.render.backend.vulkan
 
 import com.mojang.renderpearl.api.commands.RenderPass
-import io.github.micheanl.rendermesh.hooks.frontend.FrontendRenderPassAccess
-import io.github.micheanl.rendermesh.hooks.vulkan.VulkanRenderPassAccess
+import io.github.micheanl.rendermesh.mixins.frontend.FrontendRenderPassAccess
+import io.github.micheanl.rendermesh.mixins.vulkan.VulkanRenderPassAccess
 import org.lwjgl.vulkan.EXTMeshShader
 
 internal fun RenderPass.drawMeshTasks(groupsX: Int, instances: Int, groupsZ: Int) {
