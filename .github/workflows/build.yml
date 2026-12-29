@@ -81,10 +81,10 @@ jobs:
       - name: Build and test RenderMesh
         run: |
           export NATIVE_LIBRARY_DIR="$PWD/out/native"
-          bazel build --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error //:rendermesh //preview:editor
-          bazel test --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error --test_output=errors //:rendermesh_test //tools:clean_test //tools:launcher_test //preview:surface_test
+          bazel build --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error //:rendermesh
+          bazel test --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error --test_output=errors //:rendermesh_test //tools:clean_test //tools:launcher_test
           jar="out/$(bazel cquery --repo_env=NATIVE_LIBRARY_DIR --lockfile_mode=error --output=files //:mod_file)"
-          python3 .github/scripts/distribution.py "$jar" out/bazel-bin/preview/editor.jar out/dist
+          python3 .github/scripts/distribution.py "$jar" out/dist
           (cd out/dist && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -113,7 +113,7 @@ jobs:
         with:
           name: RenderMesh
           path: out/dist
-      - name: Publish Maven packages and GitHub Release
+      - name: Publish Maven package and GitHub Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash .github/scripts/publish.sh

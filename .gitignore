@@ -1,5 +1,7 @@
 /bazel-*
 /.bazelbsp/
+/.ruff_cache/
+/.rumdl_cache/
 /.bsp/
 /.idea/
 /.vscode/
@@ -13,7 +15,5 @@ replay_*.log
 *.jfr
 /.serena/
 /target/
-/preview/library/
-/preview/models/
-/preview/dependencies/**/*.jar
+/library/
 /.native/

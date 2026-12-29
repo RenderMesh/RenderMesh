@@ -5,7 +5,7 @@
 
 <div align="center">
 
-**A 3D renderer for Minecraft with a Rust core, a Kotlin API and an in-game editor.**
+**A 3D rendering library for Minecraft with a Rust core and a Kotlin API.**
 
 <p align="center">
   <a href="https://github.com/RenderMesh/RenderMesh/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/RenderMesh/RenderMesh/build.yml?branch=main&amp;label=build&amp;style=flat-square&amp;logo=github&amp;logoColor=white" alt="GitHub Actions build status"></a>
@@ -21,7 +21,8 @@
   <a href="https://bazel.build/"><img src="https://img.shields.io/badge/Bazel-9.4.0-0a926b?style=flat-square" alt="Bazel 9.4.0"></a>
 </p>
 
-[Rendering](#rendering) · [Showcase](#showcase) · [Formats](#supported-formats) · [Kotlin API](#kotlin-api) · [Editor](#preview-editor)
+[Rendering](#rendering) · [Showcase](#showcase) · [Formats](#supported-formats)
+· [Kotlin API](#kotlin-api)
 
 </div>
 
@@ -31,7 +32,10 @@
 
 RenderMesh brings animated models into Minecraft worlds, from a single item held in a player's hand to a scene with thousands of instances. The Rust core decodes assets and prepares geometry. The Kotlin API connects models, materials and animation to Minecraft's renderer.
 
-Get the Fabric JARs from [Releases](https://github.com/RenderMesh/RenderMesh/releases/latest) or the library and sources from [GitHub Packages](https://github.com/orgs/RenderMesh/packages?repo_name=RenderMesh).
+Get the RenderMesh Fabric JAR from
+[Releases](https://github.com/RenderMesh/RenderMesh/releases/latest)
+or the library and sources from
+[GitHub Packages](https://github.com/orgs/RenderMesh/packages?repo_name=RenderMesh).
 
 ## Rendering
 
@@ -145,23 +149,15 @@ fun main() {
 
 For the [Khronos BoomBox sample](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/BoomBox/glTF-Binary), the API reports 6,036 triangles. The `use` block releases the model when the block exits.
 
-## Preview editor
-
-[RenderMesh Preview](preview/) is a separate Fabric mod. Press **F8** in a world to browse models, select an object and orbit the camera around it. Drag the transform gizmo to place a model, inspect its materials and test physics against the scene.
-
-Save a scene to keep the result, or record and replay the edits to see how it changed. Local models, HDR environments and saved scenes stay outside the repository.
-
-> [!TIP]
-> **Frame the selection.** Select a model and press `F` to fit it in the viewport. Orbit around it to check the silhouette and how the surface catches the light.
-
 ## Acknowledgements
 
-- [Combine](https://github.com/TouchController/TouchController/tree/ced9e6ba9eb99125f42dd3adac207cdf00ba8f4e/combine) by **fifth_light and the TouchController contributors** provides the editor's UI framework, Minecraft backend and Blackstone themes. See the [runtime notices](preview/dependencies/runtime/META-INF/licenses/Combine-NOTICE.txt) and [component sources](THIRD_PARTY.md).
 - [Fabric](https://fabricmc.net/) and [Fabric Language Kotlin](https://github.com/FabricMC/fabric-language-kotlin) provide the modding platform and Kotlin runtime.
 - [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) and the contributing artists provided the models shown above. See [screenshot credits](THIRD_PARTY.md#screenshot-credits).
 
 ## License
 
-RenderMesh and RenderMesh Preview are released under the [MIT License](LICENSE). Third-party libraries and the assets depicted in the screenshots retain [their respective licenses](THIRD_PARTY.md).
+RenderMesh is released under the [MIT License](LICENSE).
+Third-party libraries and the assets depicted in the screenshots retain
+[their respective licenses](THIRD_PARTY.md).
 
 Minecraft is a trademark of Mojang AB. This project is independent of Mojang and Microsoft.

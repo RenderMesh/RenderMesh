@@ -97,20 +97,3 @@ server(
     name = "minecraft_server",
     metadata = "@minecraft//:version.json",
 )
-
-http_file(
-    name = "compose_compiler",
-    downloaded_file_path = "kotlin-compose-compiler-plugin-2.5.0.jar",
-    sha256 = "87ae69f0b3da5958805363f61d2ef6f5442ee352d5b1a60bdcde2c7b0292e8c8",
-    urls = ["https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compose-compiler-plugin/2.5.0/kotlin-compose-compiler-plugin-2.5.0.jar"],
-)
-
-http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
-
-http_archive(
-    name = "combine",
-    build_file_content = 'exports_files(glob(["META-INF/jars/*.jar"]))',
-    sha256 = "eba4b865ed0614c09085808b3db577986baa4476c69d94e080542b3cdac35164",
-    type = "zip",
-    urls = ["https://cdn.modrinth.com/data/U7KwGAnT/versions/KrpgyGBV/TouchController-0.3.2%2Bfabric.jar"],
-)

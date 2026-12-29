@@ -117,28 +117,20 @@ def check_jar(path, mod, version):
             raise ValueError(f"Unexpected metadata in {path}")
         if jar.read("LICENSE") != Path("LICENSE").read_bytes() or jar.testzip():
             raise ValueError(f"Invalid archive or license in {path}")
-        if mod == "rendermesh":
-            binaries = {n for n in names if n.endswith((".so", ".dll", ".dylib"))}
-            if binaries != PLATFORMS:
-                raise ValueError(
-                    f"Native library mismatch: {sorted(binaries ^ PLATFORMS)}"
-                )
-            for name in binaries:
-                native = jar.read(name)
-                if (
-                    not native
-                    or sha256(native).hexdigest()
-                    != jar.read(name + ".sha256").decode().strip()
-                ):
-                    raise ValueError(f"Invalid native library: {name}")
-                if name.endswith(".so"):
-                    check_linux_elf(name, native)
-            jar.getinfo("META-INF/licenses/native-notices.txt")
-        else:
-            included = {i["file"] for i in info["jars"]}
-            if not included or included != {n for n in names if n.endswith(".jar")}:
-                raise ValueError("Preview runtime does not match fabric.mod.json")
-            jar.getinfo("META-INF/licenses/Combine-NOTICE.txt")
+        binaries = {n for n in names if n.endswith((".so", ".dll", ".dylib"))}
+        if binaries != PLATFORMS:
+            raise ValueError(f"Native library mismatch: {sorted(binaries ^ PLATFORMS)}")
+        for name in binaries:
+            native = jar.read(name)
+            if (
+                not native
+                or sha256(native).hexdigest()
+                != jar.read(name + ".sha256").decode().strip()
+            ):
+                raise ValueError(f"Invalid native library: {name}")
+            if name.endswith(".so"):
+                check_linux_elf(name, native)
+        jar.getinfo("META-INF/licenses/native-notices.txt")
         return info
 
 
@@ -160,11 +152,6 @@ def write_pom(file, artifact, version, name):
     scm = xml.SubElement(pom, "scm")
     xml.SubElement(scm, "url").text = REPOSITORY
     xml.SubElement(scm, "tag").text = f"v{version}"
-    if artifact == "rendermesh-preview":
-        dep = xml.SubElement(xml.SubElement(pom, "dependencies"), "dependency")
-        xml.SubElement(dep, "groupId").text = GROUP
-        xml.SubElement(dep, "artifactId").text = "rendermesh"
-        xml.SubElement(dep, "version").text = version
     xml.indent(pom)
     xml.ElementTree(pom).write(file, encoding="utf-8", xml_declaration=True)
 
@@ -178,27 +165,17 @@ def sources(file, root):
                 jar.write(path, path.relative_to(directory))
 
 
-def package(core, preview, out):
+def package(core, out):
     version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
     metadata = check_jar(core, "rendermesh", version)
-    editor = check_jar(preview, "rendermesh_preview", version)
-    if editor["depends"]["rendermesh"] != f">={version}":
-        raise ValueError("Preview dependency is out of sync")
     game = metadata["depends"]["minecraft"].removeprefix("~")
     maven = out / "maven"
     maven.mkdir(parents=True, exist_ok=True)
-    assets = []
-    for jar, info, root in [
-        (core, metadata, Path(".")),
-        (preview, editor, Path("preview")),
-    ]:
-        artifact = info["id"].replace("_", "-")
-        asset = out / f"{artifact}-fabric-mc{game}-{version}.jar"
-        shutil.copyfile(jar, asset)
-        assets.append(asset)
-        write_pom(maven / f"{artifact}.pom", artifact, version, info["name"])
-        sources(maven / f"{artifact}-sources.jar", root / "src/main")
-    (out / "SHA256SUMS").write_text("".join(f"{digest(f)}  {f.name}\n" for f in assets))
+    write_pom(maven / "rendermesh.pom", "rendermesh", version, metadata["name"])
+    sources(maven / "rendermesh-sources.jar", Path("src/main"))
+    asset = out / f"rendermesh-fabric-mc{game}-{version}.jar"
+    shutil.copyfile(core, asset)
+    (out / "SHA256SUMS").write_text(f"{digest(asset)}  {asset.name}\n")
 
 
 if __name__ == "__main__":

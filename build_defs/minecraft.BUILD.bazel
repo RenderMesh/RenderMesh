@@ -1,6 +1,5 @@
 load("@//build_defs:access.bzl", "compile_api")
 load("@rules_java//java:java_import.bzl", "java_import")
-load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_import")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -29,7 +28,6 @@ java_import(
             "libraries/**/*.jar",
             "fabric/*.jar",
             "fabric-api/META-INF/jars/*.jar",
-            "fabric-language-kotlin/META-INF/jars/*.jar",
             "fabric-loader/META-INF/jars/*.jar",
         ],
         exclude = [
@@ -39,7 +37,6 @@ java_import(
             "libraries/org/apache/commons/commons-lang3/**/*.jar",
             "libraries/org/joml/**/*.jar",
             "libraries/it/unimi/dsi/fastutil/**/*.jar",
-            "fabric-language-kotlin/META-INF/jars/kotlinx-serialization-*.jar",
         ],
     ),
     neverlink = True,
@@ -66,27 +63,6 @@ filegroup(
 java_import(
     name = "gson",
     jars = glob(["libraries/com/google/code/gson/gson/**/*.jar"]),
-)
-
-filegroup(
-    name = "serialization_runtime",
-    srcs = glob(["fabric-language-kotlin/META-INF/jars/kotlinx-serialization-core-*.jar"]),
-)
-
-kt_jvm_import(
-    name = "serialization",
-    jar = ":serialization_runtime",
-)
-
-filegroup(
-    name = "json_runtime",
-    srcs = glob(["fabric-language-kotlin/META-INF/jars/kotlinx-serialization-json-*.jar"]),
-)
-
-kt_jvm_import(
-    name = "json",
-    jar = ":json_runtime",
-    exports = [":serialization"],
 )
 
 java_import(
