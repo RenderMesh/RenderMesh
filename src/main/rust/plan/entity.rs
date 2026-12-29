@@ -1,5 +1,5 @@
+use crate::plan::view::Rows;
 use crate::schema::{Error, Result, read, write};
-use crate::world::Rows;
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 

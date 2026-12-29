@@ -1,7 +1,7 @@
 use crate::plan::Scene;
 use crate::plan::lighting::Face;
+use crate::plan::view::{Camera, View};
 use crate::schema::{Error, Result, read, write};
-use crate::world::{Camera, View};
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, Mat4};
 
@@ -151,7 +151,7 @@ const _: () = assert!(size_of::<Request>() == 16);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{Batch, Instance};
+    use crate::plan::view::{Batch, Instance};
     use bytemuck::{bytes_of, bytes_of_mut, cast_slice, cast_slice_mut};
 
     #[test]

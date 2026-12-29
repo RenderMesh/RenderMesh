@@ -1,6 +1,6 @@
 use super::{
+    super::volume::{Block, Volume},
     Cell, Frame, Link, Particle,
-    volume::{Block, Volume},
 };
 use crate::schema::{Error, Result, read, write};
 use glam::DVec3;

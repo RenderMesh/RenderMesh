@@ -133,3 +133,52 @@ native_jar(
     library = ":native",
     prebuilt = PREBUILT,
 )
+
+java_import(
+    name = "minecraft_test_runtime",
+    testonly = True,
+    jars = ["@minecraft//:client"],
+)
+
+kt_jvm_test(
+    name = "minecraft_test",
+    size = "small",
+    srcs = glob(["src/test/minecraft/*.kt"]),
+    associates = [":rendermesh"],
+    jvm_flags = ["--enable-native-access=ALL-UNNAMED"],
+    kotlinc_opts = ":kotlin",
+    main_class = "io.github.micheanl.rendermesh.minecraft.WorldCollisionsTestKt",
+    runtime_deps = [":minecraft_test_runtime"],
+    deps = [
+        "@minecraft//:compile",
+        "@minecraft//:joml",
+    ],
+)
+
+kt_jvm_library(
+    name = "developer_examples",
+    testonly = True,
+    srcs = glob([
+        "skills/rendermesh/examples/*.kt",
+        "skills/rendermesh/examples/*.java",
+    ]),
+    kotlinc_opts = ":kotlin",
+    deps = [
+        ":rendermesh",
+        "@minecraft//:compile",
+        "@minecraft//:joml",
+    ],
+)
+
+kt_jvm_test(
+    name = "examples_test",
+    size = "small",
+    srcs = ["src/test/consumer/Examples.kt"],
+    jvm_flags = ["--enable-native-access=ALL-UNNAMED"],
+    kotlinc_opts = ":kotlin",
+    main_class = "example.ExamplesKt",
+    deps = [
+        ":developer_examples",
+        ":rendermesh",
+    ],
+)

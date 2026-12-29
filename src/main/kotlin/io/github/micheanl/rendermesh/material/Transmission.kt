@@ -34,7 +34,7 @@ class Volume internal constructor(
     init {
         require(meshFromModel.isFinite && meanScale.isFinite())
         require(thickness.isFinite() && thickness >= 0f && attenuationDistance > 0f)
-        require(attenuationColor.x() in 0f..1f && attenuationColor.y() in 0f..1f && attenuationColor.z() in 0f..1f)
+        require(attenuationColor.isUnitRgb())
     }
 
     internal fun absorption(channel: Float): Float = when {

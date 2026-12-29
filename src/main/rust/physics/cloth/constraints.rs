@@ -1,4 +1,5 @@
-use crate::physics::{Frame, Particle, Triangle, squared};
+use super::{Frame, Particle, Triangle};
+use crate::physics::squared;
 use crate::schema::{Error, Result};
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;

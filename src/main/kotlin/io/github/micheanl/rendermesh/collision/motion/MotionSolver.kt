@@ -1,11 +1,13 @@
 package io.github.micheanl.rendermesh.collision.motion
 
 import io.github.micheanl.rendermesh.collision.Aabb
+import io.github.micheanl.rendermesh.ffm.MotionKernel
 import kotlin.math.abs
 import org.joml.Vector3d
 import org.joml.Vector3dc
 
 class MotionSolver {
+    private var kernel: MotionKernel? = null
     private val remaining = Vector3d()
     private val resolved = Vector3d()
     private var hitAxis = -1
@@ -20,12 +22,27 @@ class MotionSolver {
         private set
 
     fun move(bounds: Aabb, travel: Vector3dc, obstacles: List<Aabb>, rebound: Double = 0.0): Vector3dc =
-        resolve(travel, rebound) { clip(bounds, obstacles) }
+        if (obstacles is CollisionField && obstacles.size >= INDEX_MIN)
+            nativeMove(bounds, null, travel, obstacles, rebound)
+        else resolve(travel, rebound) { clip(bounds, obstacles) }
 
     fun move(parts: List<Aabb>, travel: Vector3dc, obstacles: List<Aabb>, rebound: Double = 0.0): Vector3dc =
-        resolve(travel, rebound) {
+        if (obstacles is CollisionField && obstacles.size >= INDEX_MIN ||
+            parts.size >= BATCH_MIN && obstacles.size >= INDEX_MIN)
+            nativeMove(null, parts, travel, obstacles, rebound)
+        else resolve(travel, rebound) {
             for (i in parts.indices) clip(parts[i], obstacles)
         }
+
+    private fun nativeMove(
+        single: Aabb?, parts: List<Aabb>?, travel: Vector3dc, walls: List<Aabb>, rebound: Double,
+    ): Vector3dc {
+        val engine = kernel ?: MotionKernel().also { kernel = it }
+        engine.solve(single, parts, travel, walls, rebound, resolved, velocity, normal)
+        grounded = engine.grounded
+        firstImpact = engine.firstImpact
+        return resolved
+    }
 
     private inline fun resolve(travel: Vector3dc, rebound: Double, findImpact: () -> Unit): Vector3dc {
         require(travel.isFinite && rebound in 0.0..1.0)
@@ -86,6 +103,8 @@ class MotionSolver {
     }
 
     private companion object {
+        const val INDEX_MIN = 64
+        const val BATCH_MIN = 8
         const val EPSILON = 1e-9
     }
 }

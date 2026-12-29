@@ -10,6 +10,6 @@ class DiffuseTransmission @JvmOverloads constructor(
     val color: Vector3fc = Vector3f(color)
 
     init {
-        require(strength in 0f..1f && color.x() in 0f..1f && color.y() in 0f..1f && color.z() in 0f..1f)
+        require(strength in 0f..1f && color.isUnitRgb())
     }
 }

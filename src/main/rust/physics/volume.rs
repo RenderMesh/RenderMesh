@@ -67,11 +67,26 @@ impl Block {
     pub fn parse(bytes: &[u8]) -> Result<&[Self]> {
         let blocks = read::<Self>(bytes)?;
         for block in blocks {
-            if !block.min.cmple(block.max).all() || !(block.max - block.min).is_finite() {
+            if !block.valid() {
                 return Err(Error::Input);
             }
         }
         Ok(blocks)
+    }
+
+    pub(super) fn valid(&self) -> bool {
+        self.min.cmple(self.max).all() && (self.max - self.min).is_finite()
+    }
+
+    pub(super) fn overlaps(&self, other: &Self) -> bool {
+        self.max.cmpge(other.min).all() && self.min.cmple(other.max).all()
+    }
+
+    pub(super) fn union(self, other: Self) -> Self {
+        Self {
+            min: self.min.min(other.min),
+            max: self.max.max(other.max),
+        }
     }
 
     pub fn near(&self, point: DVec3, padding: DVec3) -> bool {
@@ -165,10 +180,12 @@ impl Bands {
     }
 }
 
-struct Node {
-    bounds: Block,
-    end: usize,
-    next: usize,
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(super) struct Node {
+    pub(super) bounds: Block,
+    pub(super) end: usize,
+    pub(super) next: usize,
 }
 
 pub(super) struct Blocks<'a> {
@@ -197,15 +214,11 @@ impl<'a> Blocks<'a> {
             end,
             next: 0,
         });
-        let union = |a: Block, b: Block| Block {
-            min: a.min.min(b.min),
-            max: a.max.max(b.max),
-        };
         let bounds = if data.len() <= 8 {
-            data[1..].iter().copied().fold(data[0], union)
+            data[1..].iter().copied().fold(data[0], Block::union)
         } else {
             let (left, right) = data.split_at(data.len() / 2);
-            union(
+            Block::union(
                 Self::build(left, end - right.len(), nodes),
                 Self::build(right, end, nodes),
             )

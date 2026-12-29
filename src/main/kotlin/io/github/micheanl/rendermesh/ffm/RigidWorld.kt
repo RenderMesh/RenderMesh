@@ -112,7 +112,7 @@ internal class RigidWorld(dynamics: ModelDynamics, skeleton: Skeleton?, private 
         root.get(LAYOUT_BYTES, frame)
         frame.position(LAYOUT_BYTES + AFFINE_BYTES).vector(gravity).putDouble(seconds)
             .putInt(if (fresh) 1 else 0).putInt(constraints)
-        for (i in blocks.indices) frame.block(blocks[i])
+        frame.blocks(blocks)
         try {
             if (!initialized) {
                 if (count > 0) solver = accelerator?.invoke(packet, state, count, layout?.data ?: MemorySegment.NULL)

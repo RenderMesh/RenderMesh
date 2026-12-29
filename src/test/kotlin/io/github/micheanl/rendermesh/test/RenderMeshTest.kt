@@ -7,6 +7,9 @@ import io.github.micheanl.rendermesh.io.ModelDecodeException
 import java.nio.ByteBuffer
 
 fun main() {
+    motionChecks()
+    facadeChecks()
+    sharedRulesChecks()
     buildModel()
     decodeModel()
     nativeLibraryDiagnostics()

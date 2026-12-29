@@ -18,6 +18,11 @@ import org.lwjgl.system.MemoryStack
 internal object TextureUploader {
     class Image(val view: GpuTextureView, val opaque: Boolean)
 
+    @JvmSynthetic
+    internal fun requireImageSize(width: Int, height: Int, limit: Int) {
+        require(width in 1..limit && height in 1..limit && width.toLong() * height <= 64L * 1024 * 1024)
+    }
+
     fun upload(source: TextureImage?, resources: GpuResources, content: Mipmaps.Content, mipmapped: Boolean = true): Image {
         val limit = RenderSystem.getDevice().deviceInfo.limits().maxTextureSizeForFormat(GpuFormat.RGBA8_UNORM)
         if (source != null && source.pixelBytes > 0) {
@@ -33,7 +38,7 @@ internal object TextureUploader {
             val h = stack.mallocInt(1)
             val components = stack.mallocInt(1)
             require(STBImage.stbi_info_from_memory(bytes, w, h, components))
-            require(w[0] in 1..limit && h[0] in 1..limit && w[0].toLong() * h[0] <= 64L * 1024 * 1024)
+            requireImageSize(w[0], h[0], limit)
             val pixels = requireNotNull(STBImage.stbi_load_from_memory(bytes, w, h, components, 4)) { "Invalid texture" }
             try {
                 source.filter(pixels)

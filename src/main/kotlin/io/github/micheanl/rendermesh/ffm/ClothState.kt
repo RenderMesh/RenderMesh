@@ -42,7 +42,7 @@ internal class ClothColliders : AutoCloseable {
             MemorySegment.copy(volumes, 0, data, 0, volumes.byteSize())
             target.position(volumes.byteSize().toInt())
         }
-        for (i in blocks.indices) target.block(blocks[i])
+        target.blocks(blocks)
     }
 
     override fun close() = cleanup.clean()

@@ -125,3 +125,21 @@ java_library(
         "@minecraft//:joml",
     ],
 )
+
+java_binary(
+    name = "motion_benchmark",
+    testonly = True,
+    srcs = ["src/test/java/io/github/micheanl/rendermesh/tools/motion/MotionBenchmark.java"],
+    jvm_flags = [
+        "--enable-native-access=ALL-UNNAMED",
+        "-Xms192m",
+        "-Xmx192m",
+        "-XX:ActiveProcessorCount=2",
+    ],
+    main_class = "io.github.micheanl.rendermesh.tools.motion.MotionBenchmark",
+    tags = ["manual"],
+    deps = [
+        "//:rendermesh",
+        "@minecraft//:joml",
+    ],
+)

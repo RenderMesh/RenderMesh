@@ -14,6 +14,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView
 import io.github.micheanl.rendermesh.render.pipeline.ShaderAssets
 import io.github.micheanl.rendermesh.render.resource.GpuResources
 import io.github.micheanl.rendermesh.render.texture.Mipmaps
+import io.github.micheanl.rendermesh.render.texture.TextureUploader
 import java.nio.ByteBuffer
 import java.util.Optional
 import kotlin.math.PI
@@ -60,7 +61,7 @@ internal object EnvironmentFilter {
             require(bytes.isDirect && bytes.hasRemaining() && STBImage.stbi_is_hdr_from_memory(bytes) &&
                 STBImage.stbi_info_from_memory(bytes, w, h, components)) { "Expected a Radiance HDR panorama" }
             val limit = device.deviceInfo.limits().maxTextureSizeForFormat(GpuFormat.RGBA32_FLOAT)
-            require(w[0] in 1..limit && h[0] in 1..limit && w[0].toLong() * h[0] <= 64L * 1024 * 1024)
+            TextureUploader.requireImageSize(w[0], h[0], limit)
             val data = requireNotNull(STBImage.stbi_loadf_from_memory(bytes, w, h, components, 4)) { "Invalid HDR image" }
             try {
                 val image = temporary.track(device.createTexture("HDR panorama", USAGE or GpuTexture.USAGE_COPY_DST,

@@ -1,5 +1,6 @@
+use super::{Frame, Particle};
 use crate::physics::volume::{Bands, Block, Blocks, Volume};
-use crate::physics::{Frame, Particle, dot, squared};
+use crate::physics::{dot, squared};
 use crate::schema::{Error, Result, read};
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, IVec3};

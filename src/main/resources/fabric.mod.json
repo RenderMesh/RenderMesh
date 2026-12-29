@@ -19,6 +19,7 @@
     ]
   },
   "mixins": [
+    "rendermesh.mixins.json",
     {
       "config": "rendermesh.client.mixins.json",
       "environment": "client"

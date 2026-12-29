@@ -19,7 +19,7 @@ import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 
 final class NativeLibrary {
-    private static final int ABI = 6;
+    private static final int ABI = 7;
     private static final Linker LINKER = Linker.nativeLinker();
     private static final SymbolLookup LIBRARY = load();
 

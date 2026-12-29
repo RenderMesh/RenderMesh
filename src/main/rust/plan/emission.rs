@@ -1,8 +1,8 @@
 use crate::plan::Scene;
 use crate::plan::light_grid::{self, Texel};
 use crate::plan::lighting::CUBE_AXES;
+use crate::plan::view::View;
 use crate::schema::{Error, Result, read, write};
-use crate::world::View;
 use bytemuck::{Pod, Zeroable};
 use glam::camera::rh::{
     proj::{directx, opengl},

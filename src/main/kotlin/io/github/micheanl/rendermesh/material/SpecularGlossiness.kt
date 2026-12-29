@@ -20,7 +20,7 @@ class SpecularGlossiness @JvmOverloads constructor(
     override val emissive: Vector3fc = Vector3f(emissive)
 
     init {
-        require(specular.x() in 0f..1f && specular.y() in 0f..1f && specular.z() in 0f..1f)
+        require(specular.isUnitRgb())
         require(glossiness in 0f..1f && occlusionStrength in 0f..1f)
         require(normalScale.isFinite() && emissive.isFinite)
     }

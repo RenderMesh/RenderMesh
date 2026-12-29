@@ -7,9 +7,10 @@ pub mod entity;
 mod light_grid;
 pub mod lighting;
 pub mod sky;
+mod view;
 
+use crate::plan::view::{Batch, Camera, Instance, Rows, View};
 use crate::schema::{Error, Result, read, write};
-use crate::world::{Batch, Camera, Instance, Rows, View};
 use bytemuck::{Pod, Zeroable};
 
 #[repr(C)]

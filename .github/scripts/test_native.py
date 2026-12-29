@@ -23,7 +23,7 @@ class NativeLibraryTest(unittest.TestCase):
     def test_kernel_abi(self):
         kernel = ctypes.CDLL(str(library.resolve()))
         kernel.abi_version.restype = ctypes.c_uint32
-        self.assertEqual(kernel.abi_version(), 6)
+        self.assertEqual(kernel.abi_version(), 7)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 package io.github.micheanl.rendermesh
 
+import io.github.micheanl.rendermesh.bootstrap.PackModels
 import io.github.micheanl.rendermesh.format.bedrock.BedrockDirectory
 import io.github.micheanl.rendermesh.format.block.BlockModelDecoder
 import io.github.micheanl.rendermesh.format.block.ItemIndex
@@ -12,8 +13,11 @@ import io.github.micheanl.rendermesh.io.ModelStreams
 import io.github.micheanl.rendermesh.io.StreamResolver
 import io.github.micheanl.rendermesh.io.readModelFile
 import io.github.micheanl.rendermesh.material.PbrFormat
+import io.github.micheanl.rendermesh.scene.RenderScene
 import java.nio.ByteBuffer
 import java.nio.file.Path
+import net.minecraft.client.Minecraft
+import net.minecraft.resources.Identifier
 
 class RenderAPI(decoders: Iterable<ModelDecoder> = builtInFormats) {
     private val directories = BedrockDirectory.Cache()
@@ -38,6 +42,17 @@ class RenderAPI(decoders: Iterable<ModelDecoder> = builtInFormats) {
     @JvmOverloads
     fun load(path: Path, pbrFormat: PbrFormat? = null, materialVariant: String? = null): Model =
         readModelFile(path, pbrFormat, materialVariant, directories, items, ::decode)
+
+    fun loadResource(id: String): Model =
+        PackModels(Minecraft.getInstance().resourceManager, this).load(Identifier.parse(id))
+
+    @JvmOverloads
+    fun place(path: Path, x: Double, y: Double, z: Double, scene: RenderScene? = null): PlacedModel =
+        placeModel(x, y, z, scene) { load(path) }
+
+    @JvmOverloads
+    fun placeResource(id: String, x: Double, y: Double, z: Double, scene: RenderScene? = null): PlacedModel =
+        placeModel(x, y, z, scene) { loadResource(id) }
 
     fun invalidateResources() {
         directories.clear()

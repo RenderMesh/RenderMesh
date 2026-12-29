@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "package": "io.github.micheanl.rendermesh.hooks",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "collision.LevelMixin",
+    "collision.EntityMixin",
+    "collision.ServerMovementMixin",
+    "collision.ProjectileUtilMixin",
+    "collision.LlamaSpitMixin",
+    "collision.ProjectileMixin",
+    "collision.AbstractArrowMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
