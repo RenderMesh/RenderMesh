@@ -76,12 +76,14 @@ internal class SceneMaterials(
             if (name.isEmpty() && color == -1 && alpha == AlphaMode.OPAQUE && binding == null && surface == 0 && flags == 0) {
                 Material.DEFAULT
             } else {
+                val linear = if (flags and 256 != 0) checkNotNull(layers).color(surface) else null
                 val finish = when {
                     toonShading -> toon(surface)
-                    flags and 112 != 0 -> checkNotNull(layers).read(flags, surface)
+                    flags and 112 != 0 -> checkNotNull(layers).read(flags, surface + if (linear == null) 0 else 4)
+                    linear != null -> null
                     else -> packed ?: surface(surface)
                 }
-                Material(name, color, binding?.map, alpha, cutoff, unlit, doubleSided, finish)
+                Material(name, color, binding?.map, alpha, cutoff, unlit, doubleSided, finish, linearColor = linear)
             }
         }
     }

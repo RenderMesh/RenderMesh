@@ -6,6 +6,18 @@ pub const PACKED: u32 = 2;
 pub const TOON: u32 = 4;
 pub const SINGLE_SIDED: u32 = 8;
 
+pub mod layers {
+    pub const COAT: u32 = 1;
+    pub const ANISOTROPY: u32 = 1 << 1;
+    pub const SHEEN: u32 = 1 << 2;
+    pub const FILM: u32 = 1 << 3;
+    pub const DIFFUSE: u32 = 1 << 4;
+    pub const TRANSMISSION: u32 = 1 << 5;
+    pub const VOLUME: u32 = 1 << 6;
+    pub const RETRO: u32 = 1 << 7;
+    pub const SCATTER: u32 = 1 << 8;
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct Toon {

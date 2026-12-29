@@ -23,7 +23,8 @@ enum class ShaderChannel(val uniform: String) {
     TRANSMISSION(ShaderMaterial.TRANSMISSION),
     SPECULAR_GLOSSINESS(ShaderMaterial.SPECULAR_GLOSSINESS),
     EMISSION(ShaderMaterial.EMISSION),
-    BASE_COLOR(ShaderMaterial.BASE_COLOR);
+    BASE_COLOR(ShaderMaterial.BASE_COLOR),
+    DETAILS(ShaderMaterial.DETAILS);
 
     internal val bit = 1 shl ordinal
 }
@@ -38,6 +39,7 @@ class ShaderMaterial internal constructor(
     val specularGlossiness: TextureHandle?,
     val emission: TextureHandle?,
     val baseColor: TextureHandle?,
+    val details: TextureHandle?,
 ) {
     operator fun get(channel: ShaderChannel): TextureHandle? = when (channel) {
         ShaderChannel.DIFFUSE_TRANSMISSION -> diffuseTransmission
@@ -45,6 +47,7 @@ class ShaderMaterial internal constructor(
         ShaderChannel.SPECULAR_GLOSSINESS -> specularGlossiness
         ShaderChannel.EMISSION -> emission
         ShaderChannel.BASE_COLOR -> baseColor
+        ShaderChannel.DETAILS -> details
     }
 
     companion object {
@@ -53,6 +56,7 @@ class ShaderMaterial internal constructor(
         const val SPECULAR_GLOSSINESS = "specularGlossinessMap"
         const val EMISSION = "emissiveColorMap"
         const val BASE_COLOR = "baseColorMap"
+        const val DETAILS = "renderMeshDetails"
     }
 }
 
@@ -80,6 +84,14 @@ object ShaderLoaders {
         }
     }
 
+    internal fun worldPass(loader: ShaderLoader): PackPipeline? = when (loader) {
+        is IrisLoader -> loader.worldPass
+        is AetheriumLoader -> loader.worldPass
+        else -> null
+    }
+
+    val supportsWorldLighting get() = active?.let { worldPass(it) != null } ?: true
+
     internal val materialLoaders by lazy { available.filter { it.supportsPbr } }
 
     val active: ShaderLoader?
@@ -104,10 +116,28 @@ object ShaderLoaders {
     private fun fallback(id: String, version: String? = null, failure: Throwable? = null): ShaderLoader {
         val name = if (version == null) id else "$id $version"
         System.getLogger("rendermesh").log(System.Logger.Level.WARNING, "Using standard render types for $name", failure)
-        return object : ShaderLoader {
-            override val id = id
-            override val active = true
-            override val supportsPbr = false
+        return StandardShaderLoader(id) {
+            when (id) {
+                "iris" -> net.irisshaders.iris.api.v0.IrisApi.getInstance().isShaderPackInUse
+                "aetherium" -> dev.spacebod.aetherium.shaders.engine.ShaderPackEngine.get().running()
+                else -> false
+            }
         }
     }
+}
+
+internal class StandardShaderLoader(override val id: String, private val inUse: () -> Boolean) : ShaderLoader {
+    override val supportsPbr = false
+    private var unavailable = false
+
+    override val active: Boolean
+        get() {
+            if (unavailable) return false
+            return try {
+                inUse()
+            } catch (_: LinkageError) {
+                unavailable = true
+                false
+            }
+        }
 }

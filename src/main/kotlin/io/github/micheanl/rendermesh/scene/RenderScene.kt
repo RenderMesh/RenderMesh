@@ -10,8 +10,8 @@ import io.github.micheanl.rendermesh.Model
 import io.github.micheanl.rendermesh.ModelState
 import io.github.micheanl.rendermesh.camera.CameraView
 import io.github.micheanl.rendermesh.camera.renderProjection
-import io.github.micheanl.rendermesh.render.draw.DrawList
 import io.github.micheanl.rendermesh.render.draw.ModelPass
+import io.github.micheanl.rendermesh.render.draw.RefractionLayers
 import io.github.micheanl.rendermesh.render.geometry.GpuMesh
 import io.github.micheanl.rendermesh.render.level.LevelLighting
 import io.github.micheanl.rendermesh.render.lighting.EnvironmentMap
@@ -23,14 +23,14 @@ import io.github.micheanl.rendermesh.render.ModelRenderer
 import io.github.micheanl.rendermesh.render.resource.GpuResources
 import io.github.micheanl.rendermesh.render.resource.closeInReverse
 import io.github.micheanl.rendermesh.compat.ShaderLoaders
+import io.github.micheanl.rendermesh.compat.PackPipeline
+import io.github.micheanl.rendermesh.compat.PackFrame
+import io.github.micheanl.rendermesh.render.pipeline.SceneTarget
 import io.github.micheanl.rendermesh.render.texture.SceneColor
-import java.util.Optional
-import java.util.OptionalDouble
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.renderer.ProjectionMatrixBuffer
-import net.minecraft.client.renderer.RenderPassLayouts
 import net.minecraft.client.renderer.SubmitNodeCollector
 import net.minecraft.client.renderer.oit.OitStage
 import net.minecraft.client.renderer.state.OptionsRenderState
@@ -52,6 +52,8 @@ class RenderScene internal constructor(private val world: Boolean) : AutoCloseab
     private val sky = WorldEnvironment(worldLighting, sceneLights.depth)
     private val draws = ModelPass(batches, stream, sceneLights)
     private val background = SceneColor()
+    private val refraction = RefractionLayers(sceneLights.depth)
+    private var capturedRefraction = false
     private val submissions = ShaderSubmissions(batches, stream.plan)
     var animationPixelError: Float
         get() = stream.plan.pixelError
@@ -65,6 +67,7 @@ class RenderScene internal constructor(private val world: Boolean) : AutoCloseab
     private var projectionBuffer: ProjectionMatrixBuffer? = null
     private var overrideProjection: GpuBufferSlice? = null
     private var submitted = false
+    private val frame = PackFrame<PackPipeline, SceneTarget>()
     val indexedShaderInstances get() = if (submitted) submissions.indexed else 0
     val streamedShaderInstances get() = if (submitted) submissions.streamed else 0
 
@@ -86,10 +89,9 @@ class RenderScene internal constructor(private val world: Boolean) : AutoCloseab
         return resources.allocate {
             val upload = assets.acquire(model, mode, state.surface != null, resources)
             val mesh = GpuMesh(model, state, resources, upload.geometry)
-            val draws = DrawList(model, mesh, upload.textures, upload.layers)
             val renderer = if (!world || ShaderLoaders.available.isEmpty()) null
-                else ModelRenderer.shared(model, state, mesh, upload.images(model, mesh))
-            ModelBatch(this, mesh, draws, renderer, state).also(batches::add)
+                else ModelRenderer.shared(model, state, mesh, upload.images(model, mesh), upload.textures)
+            ModelBatch(this, mesh, model, upload, renderer, state).also(batches::add)
         }
     }
 
@@ -100,14 +102,21 @@ class RenderScene internal constructor(private val world: Boolean) : AutoCloseab
     internal fun extract(context: LevelExtractionContext) {
         if (batches.isEmpty()) return
         extract(context.level())
-        if (worldLighting.enabled && environment == null && ShaderLoaders.active == null) sky.extract(context)
+        if (worldLighting.enabled && environment == null && ShaderLoaders.supportsWorldLighting) sky.extract(context)
     }
 
     internal fun collect(context: LevelSubmitContext) {
         submitted = false
+        frame.begin(null)
         if (batches.isEmpty()) return
         val loader = ShaderLoaders.active ?: return
         if (loader.shadowPass) return
+        val pipeline = ShaderLoaders.worldPass(loader)
+        if (pipeline != null) {
+            frame.begin(pipeline)
+            submitted = true
+            return
+        }
         val camera = context.levelState().cameraRenderState
         val position = camera.pos
         submissions.submit(context.submitNodeCollector(), context.poseStack(), camera.viewRotationMatrix,
@@ -124,6 +133,11 @@ class RenderScene internal constructor(private val world: Boolean) : AutoCloseab
     }
 
     internal fun prepare(level: LevelRenderState, options: OptionsRenderState, sort: Boolean) {
+        if (frame.owner != null) return
+        prepareWorld(level, options, sort, submitted)
+    }
+
+    private fun prepareWorld(level: LevelRenderState, options: OptionsRenderState, sort: Boolean, submitted: Boolean) {
         overrideProjection = null
         if (submitted || !worldLighting.enabled || environment != null) {
             if (sky.active) sky.close()
@@ -133,19 +147,47 @@ class RenderScene internal constructor(private val world: Boolean) : AutoCloseab
         if (!submitted && batches.isNotEmpty()) {
             val camera = level.cameraRenderState
             stream.prepare(batches, camera, sort)
+            releaseUnusedRefraction()
             if (stream.visibleCount > 0) environment?.prepare()
             val eye = camera.pos
             val live = worldLighting.enabled && environment == null
             if (live) {
-                sky.prepare(level, options, stream.visibleCount > 0)
+                sky.prepare(level, options, stream.visibleCount > 0, frame.owner?.getSunPathRotation() ?: 0f)
                 draws.world = sky.map
             }
             sceneLights.prepare(eye.x, eye.y, eye.z, if (live) sky.plan else null)
         }
     }
 
+    internal fun awaiting(pipeline: PackPipeline) = frame.owner === pipeline && batches.isNotEmpty()
+
+    internal fun drawPackSolid(
+        pipeline: PackPipeline, level: LevelRenderState, options: OptionsRenderState, lightmap: GpuTextureView,
+    ): Boolean {
+        if (!awaiting(pipeline)) return false
+        val target = frame.acquire(pipeline) { pipeline.meshTarget() } ?: return false
+        prepareWorld(level, options, true, false)
+        if (stream.visibleCount == 0) return false
+        target.pass(RenderSystem.getDevice().createCommandEncoder(), "RenderMesh opaque materials").use {
+            draws.draw(it, false, null, lightmap, null, target = target)
+        }
+        return true
+    }
+
+    internal fun finishPack(pipeline: PackPipeline, level: LevelRenderState, lightmap: GpuTextureView) {
+        if (!awaiting(pipeline)) return
+        val target = frame.finish(pipeline) ?: return
+        if (stream.visibleCount > 0) {
+            target.pass(RenderSystem.getDevice().createCommandEncoder(), "RenderMesh transparent materials").use {
+                draws.draw(it, true, null, lightmap, null, target = target)
+            }
+            if (stream.refractionLod >= 0f) refract(target, lightmap)
+        }
+        if (worldLighting.enabled && environment == null) sky.capture(level, target, sceneLights)
+    }
+
     internal fun capture(level: LevelRenderState, target: RenderTarget) {
-        if (!submitted && worldLighting.enabled && environment == null) sky.capture(level, target, sceneLights)
+        if (!submitted && worldLighting.enabled && environment == null && sky.active) sky.capture(level, SceneTarget(target), sceneLights)
     }
 
     @JvmOverloads
@@ -157,6 +199,7 @@ class RenderScene internal constructor(private val world: Boolean) : AutoCloseab
         view.set(camera.viewRotation)
         camera.projectionMatrix(projection, RenderSystem.getDevice().deviceInfo.isZZeroToOne, true)
         stream.prepare(batches, view, projection, eye.x(), eye.y(), eye.z(), sortTranslucent)
+        releaseUnusedRefraction()
         if (stream.visibleCount > 0) environment?.prepare()
         sceneLights.prepare(eye.x(), eye.y(), eye.z())
         if (stream.visibleCount > 0 && (overrideProjection == null || projection != uploaded)) {
@@ -187,12 +230,20 @@ class RenderScene internal constructor(private val world: Boolean) : AutoCloseab
     fun drawTransmission(target: RenderTarget, lightmap: GpuTextureView) {
         if (!hasTransmission) return
         RenderSystem.assertOnRenderThread()
-        val color = requireNotNull(target.colorTextureView)
-        val depth = requireNotNull(target.depthTextureView)
+        refract(SceneTarget(target), lightmap)
+    }
+
+    private fun refract(target: SceneTarget, lightmap: GpuTextureView) {
         val encoder = RenderSystem.getDevice().createCommandEncoder()
-        val snapshot = background.capture(encoder, color.texture(), stream.refractionLod)
-        encoder.createRenderPass({ "Model refraction" }, RenderPassLayouts.COLOR_DEPTH, color, Optional.empty(),
-            depth, OptionalDouble.empty()).use { drawTransmission(it, lightmap, snapshot) }
+        capturedRefraction = true
+        val layers = refraction.prepare(encoder, target.color)
+        for (i in layers.indices) {
+            val snapshot = background.capture(encoder, target, stream.refractionLod)
+            target.pass(encoder, "Model refraction").use { pass ->
+                draws.draw(pass, false, null, lightmap, overrideProjection, true, snapshot, layers[i], target)
+                draws.draw(pass, true, null, lightmap, overrideProjection, true, snapshot, layers[i], target)
+            }
+        }
     }
 
     @JvmOverloads
@@ -202,11 +253,19 @@ class RenderScene internal constructor(private val world: Boolean) : AutoCloseab
         drawTranslucent(pass, null, lightmap)
     }
 
+    private fun releaseUnusedRefraction() {
+        if (capturedRefraction && batches.none { it.draws.refractionLod >= 0f }) {
+            capturedRefraction = false
+            refraction.use { background.close() }
+        }
+    }
+
     internal fun remove(batch: ModelBatch) {
         batches.remove(batch)
-        if (batch.draws.emits) sky.release(batch)
-        if (batch.draws.refractionLod >= 0f && batches.none { it.draws.refractionLod >= 0f }) background.close()
+        if (batch.draws.emits || batch.state.materials != null) sky.release(batch)
+        releaseUnusedRefraction()
         if (batches.isEmpty()) {
+            frame.begin(null)
             overrideProjection = null
             projectionBuffer?.close()
             projectionBuffer = null

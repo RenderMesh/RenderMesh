@@ -19,6 +19,7 @@ class EnvironmentMap private constructor(
     private val resources: GpuResources,
     private val radiance: GpuTextureView,
     private val irradiance: GpuTextureView,
+    private val sheen: GpuTextureView,
     private val brdf: GpuTextureView,
 ) : AutoCloseable {
     private val parameters = resources.track(MappableRingBuffer({ "Environment settings" },
@@ -59,9 +60,10 @@ class EnvironmentMap private constructor(
         dirty = false
     }
 
-    internal fun bind(pass: RenderPass) {
+    internal fun bind(pass: RenderPass, cloth: Boolean = false) {
         val sampler = EnvironmentFilter.sampler()
         pass.setUniform("Environment", parameters.currentBuffer().slice())
+        if (cloth) pass.setUniform("CharlieMap", sheen, sampler)
         pass.setUniform("RadianceMap", radiance, sampler)
         pass.setUniform("IrradianceMap", irradiance, sampler)
         pass.setUniform("BrdfLookup", brdf, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR))
@@ -92,7 +94,8 @@ class EnvironmentMap private constructor(
                 GpuResources().use { temporary ->
                     val source = EnvironmentFilter.source(hdr, encoder, temporary)
                     EnvironmentMap(resources, EnvironmentFilter.radiance(encoder, source, resources),
-                        EnvironmentFilter.irradiance(encoder, source, resources), EnvironmentFilter.lookup(encoder, resources))
+                        EnvironmentFilter.irradiance(encoder, source, resources), EnvironmentFilter.sheen(encoder, source, resources),
+                        EnvironmentFilter.lookup(encoder, resources))
                 }
             }
         }

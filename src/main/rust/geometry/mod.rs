@@ -30,6 +30,7 @@ struct Part {
     flags: u32,
     end: u32,
     transform: [f32; 6],
+    factor: [f32; 3],
 }
 
 impl Part {
@@ -37,6 +38,8 @@ impl Part {
     const REBUILD: u32 = 2;
     const LINEAR: u32 = 4;
     const UNLIT: u32 = 8;
+    const LINEAR_FACTOR: u32 = 16;
+    const OPAQUE: u32 = 32;
 
     fn uv(&self, v: &Vertex) -> Vec2 {
         let [x, y, z, w, s, t] = self.transform;
@@ -231,7 +234,7 @@ pub fn build(source: &[u8], input: &[u8], data: &mut [u8], workspace: &mut [u8])
 pub use color::pack;
 
 const _: () = assert!(size_of::<Layout>() == 8);
-const _: () = assert!(size_of::<Part>() == 40);
+const _: () = assert!(size_of::<Part>() == 52);
 const _: () = assert!(size_of::<Corner>() == 12);
 
 pub fn ordered_rows(

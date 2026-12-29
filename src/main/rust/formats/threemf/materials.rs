@@ -3,7 +3,7 @@ use super::{
     layers,
     xml::{Node, Rows, vector},
 };
-use crate::formats::material::{Material, Texture};
+use crate::formats::material::{Material, Texture, layers as pbr};
 use crate::formats::scene::Scene;
 use crate::schema::{Error, Result};
 use std::collections::HashMap;
@@ -105,13 +105,15 @@ fn finish(
         f(1.),
     ]);
     scene.layers.extend(tint.map(f));
-    scene.layers.extend([0; 7]);
+    scene.layers.extend([0; 2]);
     if depth > 0. {
-        scene.layers.extend([f(1.), 0, 0, f(depth), 0]);
+        scene
+            .layers
+            .extend([pbr::TRANSMISSION | pbr::VOLUME, f(1.), 0, 0, f(depth), 0]);
         scene.layers.extend(attenuation.map(f));
         scene.layers.push(f(depth));
     } else {
-        scene.layers.extend([0, 0]);
+        scene.layers.push(0);
     }
     if maps.is_some() {
         scene.layers.extend(separate);

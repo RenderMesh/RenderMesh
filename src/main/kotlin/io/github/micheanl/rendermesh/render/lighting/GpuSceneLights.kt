@@ -36,12 +36,15 @@ internal class GpuSceneLights(
         active = data.hasRemaining()
         if (!active) return
         atlas.prepare(frame)
+        if (atlas.filter != null) data.putFloat(8, -frame.columns.toFloat())
         stream.upload(data)
     }
 
     fun bind(pass: RenderPass) {
         pass.setUniform("SceneLights", stream.current)
-        pass.setUniform("ShadowAtlas", atlas.view, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))
+        val sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST)
+        pass.setUniform("ShadowAtlas", atlas.view, sampler)
+        pass.setUniform("ShadowFilter", atlas.filter ?: atlas.view, sampler)
     }
 
     override fun close() {

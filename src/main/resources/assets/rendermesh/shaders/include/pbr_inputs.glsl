@@ -24,6 +24,15 @@ layout(std140) uniform Surface {
 #endif
 #ifdef VOLUME
     vec3 Absorption;
+    float VolumeScale;
+    mat3 VolumeInverse;
+#endif
+#ifdef RETROREFLECTION
+    vec4 Retroreflection;
+#endif
+#ifdef SCATTER
+    vec4 Multiscatter;
+    vec4 ScatterPhase;
 #endif
 #ifdef SURFACE_MAPS
     vec4 UvRows[2 * SURFACE_MAPS];
@@ -191,6 +200,49 @@ vec4 diffuseTransmittance(float propertyAlpha) {
 #endif
 #ifdef DIFFUSE_TINT_MAP
     value.rgb *= toLinear(layerTexel(DiffuseTintMap, DIFFUSE_TINT_MAP).rgb);
+#endif
+    return value;
+}
+#endif
+
+#ifdef BENT_NORMAL_MAP
+uniform sampler2D BentNormalMap;
+#endif
+
+#ifdef RETROREFLECTION
+#ifdef RETROREFLECTION_MAP
+uniform sampler2D RetroreflectionMap;
+#endif
+float retroStrength() {
+#ifdef RETROREFLECTION_MAP
+    return Retroreflection.x * layerTexel(RetroreflectionMap, RETROREFLECTION_MAP).r;
+#else
+    return Retroreflection.x;
+#endif
+}
+#endif
+
+#ifdef SCATTER
+#ifdef SCATTER_COMBINED_MAP
+uniform sampler2D ScatterCombinedMap;
+#endif
+#ifdef SCATTER_STRENGTH_MAP
+uniform sampler2D ScatterStrengthMap;
+#endif
+#ifdef SCATTER_COLOR_MAP
+uniform sampler2D ScatterColorMap;
+#endif
+vec4 scatterProperties() {
+    vec4 value = Multiscatter;
+#ifdef SCATTER_COMBINED_MAP
+    vec4 layer = layerTexel(ScatterCombinedMap, SCATTER_COMBINED_MAP);
+    value *= vec4(toLinear(layer.rgb), layer.a);
+#endif
+#ifdef SCATTER_STRENGTH_MAP
+    value.a *= layerTexel(ScatterStrengthMap, SCATTER_STRENGTH_MAP).a;
+#endif
+#ifdef SCATTER_COLOR_MAP
+    value.rgb *= toLinear(layerTexel(ScatterColorMap, SCATTER_COLOR_MAP).rgb);
 #endif
     return value;
 }

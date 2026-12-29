@@ -143,13 +143,13 @@ vec3 surfaceRadiance(vec3 p, vec3 n) {
 #endif
 
 #ifdef SCENE_LIGHTS
-void illuminate(int i, vec4 settings, vec3 p, vec3 n, inout vec3 irradiance, inout float shade) {
+void illuminate(int i, vec4 settings, vec3 p, vec3 n, inout vec3 irradiance, inout vec3 shade) {
     LightSample light;
     if (!sampleSceneLight(i, settings, p, n, light)) return;
     float cosine = dot(n, light.direction);
     if (light.celestial) {
         float power = max(light.radiance.r, max(light.radiance.g, light.radiance.b)) * cosine;
-        shade += (1.0 - shade) * (1.0 - light.visibility) * min(0.78, power / (0.48 + power));
+        shade += (1.0 - shade) * (1.0 - light.transmittance) * light.visibility * min(0.78, power / (0.48 + power));
         return;
     }
     if (light.visibility <= 0.0) return;
@@ -178,7 +178,7 @@ void main() {
     if (dot(n, n) < 1e-24) return;
     n = normalize(n) * (dot(n, p) > 0.0 ? -1.0 : 1.0);
     vec3 irradiance = vec3(0.0);
-    float shade = 0.0;
+    vec3 shade = vec3(0.0);
 #ifdef EMISSION_HISTORY
     if (reuse) irradiance = cached.rgb;
     else irradiance = surfaceRadiance(p, n);
@@ -197,10 +197,16 @@ void main() {
             illuminate(lightRecord(SceneLights, span, slot), settings, p, n, irradiance, shade);
     }
 #endif
-    if (shade <= 0.0 && all(lessThan(irradiance, vec3(0.00001)))) return;
+    if (all(lessThanEqual(shade, vec3(0.0))) && all(lessThan(irradiance, vec3(0.00001)))) return;
     vec3 tinted = irradiance * sqrt(max(vec3(0.005), scene.rgb));
     vec3 base = scene.rgb * (1.0 - shade);
+    float remaining = 1.0 - max(shade.r, max(shade.g, shade.b));
+#ifdef PACK_SRGB
     vec3 lit = base + max(vec3(0.0), 1.0 - base) * (tinted / (1.0 + tinted));
-    float scale = sqrt(1.0 - shade);
-    result = vec4(max(vec3(0.0), toSrgb(lit) - toSrgb(scene.rgb) * scale), 1.0 - scale);
+    float scale = remaining;
+#else
+    vec3 lit = min(base + tinted, vec3(65504.0));
+    float scale = sceneTransfer(vec3(remaining)).r;
+#endif
+    result = vec4(max(vec3(0.0), encodeScene(lit) - encodeScene(scene.rgb) * scale), 1.0 - scale);
 }

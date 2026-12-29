@@ -6,7 +6,7 @@ sealed interface Surface
 
 internal val Material.needsTangents: Boolean
     get() = when (val layer = surface) {
-        is MetallicRoughness -> layer.normal != null || layer.clearcoat?.normal != null || layer.anisotropy != null
+        is MetallicRoughness -> layer.normal != null || layer.bentNormal != null || layer.clearcoat?.normal != null || layer.anisotropy != null
         is PbrSurface -> layer.normal != null
         is PackedPbr -> layer.normal != null
         is MToon -> layer.normal != null

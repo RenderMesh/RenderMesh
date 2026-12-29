@@ -38,6 +38,9 @@ internal fun layerShaders() {
     check("textureGrad(renderMeshLayers, vec3(coord, float((renderMeshMaterial & 255))), dx, dy)" in f)
     check("textureGrad(normals, coord, dx, dy)" in f && "textureLod(specular, coord, 0).gba" in f)
     check("if (albedo.a < 0.5) discard;" in f && "texture(gtexture," !in f)
+    val details = bsl.replace("void GetLighting()", "uniform sampler2D renderMeshDetails;\nvoid GetLighting()")
+    val withDetails = checkNotNull(LayerShader.patch(vertex, details)).second
+    check("uniform sampler2D renderMeshDetails;" in withDetails && "texture(renderMeshLayers," in withDetails)
     val other = fragment("tex", "DoLighting", """
         vec4 color = texture(tex, texCoord);
         vec2 size = textureSize(tex, 0);

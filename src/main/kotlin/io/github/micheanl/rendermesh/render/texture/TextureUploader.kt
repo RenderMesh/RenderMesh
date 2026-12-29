@@ -18,16 +18,16 @@ import org.lwjgl.system.MemoryStack
 internal object TextureUploader {
     class Image(val view: GpuTextureView, val opaque: Boolean)
 
-    fun upload(source: TextureImage?, resources: GpuResources, content: Mipmaps.Content?): Image {
+    fun upload(source: TextureImage?, resources: GpuResources, content: Mipmaps.Content, mipmapped: Boolean = true): Image {
         val limit = RenderSystem.getDevice().deviceInfo.limits().maxTextureSizeForFormat(GpuFormat.RGBA8_UNORM)
         if (source != null && source.pixelBytes > 0) {
             require(source.width <= limit && source.height <= limit)
             return source.pixels().use {
-                upload(it.data, source.width, source.height, it.opaque, resources, content)
+                upload(it.data, source.width, source.height, it.opaque, resources, content, mipmapped)
             }
         }
         return MemoryStack.stackPush().use { stack ->
-            if (source == null) return@use upload(stack.malloc(4).putInt(-1).flip(), 1, 1, true, resources, content)
+            if (source == null) return@use upload(stack.malloc(4).putInt(-1).flip(), 1, 1, true, resources, content, mipmapped)
             val bytes = source.bytes
             val w = stack.mallocInt(1)
             val h = stack.mallocInt(1)
@@ -36,8 +36,9 @@ internal object TextureUploader {
             require(w[0] in 1..limit && h[0] in 1..limit && w[0].toLong() * h[0] <= 64L * 1024 * 1024)
             val pixels = requireNotNull(STBImage.stbi_load_from_memory(bytes, w, h, components, 4)) { "Invalid texture" }
             try {
+                source.filter(pixels)
                 val opaque = components[0] == 3 || components[0] == 1 || Decoding.opaque(pixels)
-                upload(pixels, w[0], h[0], opaque, resources, content)
+                upload(pixels, w[0], h[0], opaque, resources, content, mipmapped)
             } finally {
                 STBImage.stbi_image_free(pixels)
             }
@@ -45,11 +46,12 @@ internal object TextureUploader {
     }
 
     private fun upload(
-        pixels: ByteBuffer, width: Int, height: Int, opaque: Boolean, resources: GpuResources, content: Mipmaps.Content?,
+        pixels: ByteBuffer, width: Int, height: Int, opaque: Boolean, resources: GpuResources,
+        content: Mipmaps.Content, mipmapped: Boolean,
     ): Image {
         val device = RenderSystem.getDevice()
-        val levels = if (content == null) 1 else Mipmaps.count(width, height)
-        if (content == Mipmaps.Content.PBR_NORMAL && levels > 1 && !opaque) {
+        val levels = if (mipmapped) Mipmaps.count(width, height) else 1
+        if (!opaque && content.opaqueBase) {
             Decoding.fillAlpha(pixels)
         }
         val usage = GpuTexture.USAGE_COPY_DST or GpuTexture.USAGE_COPY_SRC or GpuTexture.USAGE_TEXTURE_BINDING or
@@ -57,8 +59,8 @@ internal object TextureUploader {
         val texture = resources.track(device.createTexture("Material texture", usage, GpuFormat.RGBA8_UNORM, width, height, 1, levels))
         val encoder = device.createCommandEncoder()
         encoder.writeToTexture(texture, pixels, 0, 0, 0, 0, width, height)
-        if (content != null) Mipmaps.generate(encoder, texture, content)
-        return Image(resources.track(device.createTextureView(texture)), opaque)
+        if (levels > 1) Mipmaps.generate(encoder, texture, content)
+        return Image(resources.track(device.createTextureView(texture)), opaque || content.opaqueBase)
     }
 
     fun duplicate(source: GpuTextureView, resources: GpuResources): GpuTextureView = resources.allocate {

@@ -23,6 +23,9 @@ internal class IrisLoader(private val known: Boolean) : ShaderLoader {
     private val api = IrisApi.getInstance()
     override val id = "iris"
     override val active get() = api.isShaderPackInUse
+    val worldPass: PackPipeline?
+        get() = if (known && reverseZ) (Iris.getPipelineManager().pipelineNullable as? PackPipeline)
+            ?.takeIf { it.meshEncoding() != null } else null
     override val shadowResolution get() = if (known) ShadowRenderer.RESOLUTION else 0
     override val shadowPass get() = known && api.isRenderingShadowPass
     override val reverseZ get() = !known || api.isReverseZDuringShaders

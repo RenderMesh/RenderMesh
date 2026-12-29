@@ -50,6 +50,7 @@ internal class InstanceStream : AutoCloseable {
         var useMesh = false
         for (i in models.indices) {
             val model = models[i]
+            if (model.instances.isNotEmpty()) model.prepareMaterials()
             model.count = 0
             if (model.mesh.meshlets != null) useMesh = true
             total = Math.addExact(total, model.instances.size)

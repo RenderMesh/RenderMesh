@@ -7,6 +7,8 @@ import io.github.micheanl.rendermesh.material.AlphaMode
 import io.github.micheanl.rendermesh.material.PackedPbr
 import io.github.micheanl.rendermesh.material.PbrSurface
 import io.github.micheanl.rendermesh.material.TextureTransform
+import io.github.micheanl.rendermesh.material.entityColor
+import io.github.micheanl.rendermesh.material.entityOpaque
 import io.github.micheanl.rendermesh.material.needsTangents
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
@@ -22,7 +24,7 @@ internal class EntityVertices private constructor(
     val rebuildTangents: Boolean, private val transformCount: Int,
 ) {
     val shorts get() = count <= 65536
-    val mappingSize = count + 4L * transformCount
+    val mappingSize = count + 7L * transformCount
 
     fun weights(source: ByteBuffer, width: Int, joints: Int, rigid: Boolean, destination: ByteBuffer) {
         Arena.ofConfined().use { arena ->
@@ -64,7 +66,7 @@ internal class EntityVertices private constructor(
             val input = mask.asByteBuffer()
             for (i in parts.indices) {
                 val material = parts[i].material
-                val visible = material.alphaMode != AlphaMode.BLEND || material.baseColor.alpha != 0
+                val visible = material.alphaMode != AlphaMode.BLEND || !material.transparent
                 input.put(if (visible && !solid(i)) 1 else 0)
             }
             val output = arena.allocate(parts.size * 8L, 4)
@@ -103,7 +105,7 @@ internal class EntityVertices private constructor(
     companion object {
         const val STRIDE = 56
         private const val HEADER = 8L
-        private const val PART = 40L
+        private const val PART = 52L
         private const val CORNER = 12L
         private const val NORMALS = 1
         private const val COLORS = 2
@@ -113,6 +115,8 @@ internal class EntityVertices private constructor(
         private const val REBUILD = 2
         private const val LINEAR = 4
         private const val UNLIT = 8
+        private const val LINEAR_FACTOR = 16
+        private const val OPAQUE = 32
         private val weights = Kernel("entity_weights")
         private val faces = Kernel("entity_faces")
         private val reduce = StreamKernel("reduce_detail", 5)
@@ -166,16 +170,18 @@ internal class EntityVertices private constructor(
                 ?: TextureTransform.IDENTITY
             val c = cos(uv.rotation)
             val s = sin(uv.rotation)
-            val color = if (material.hasTransmission && material.alphaMode != AlphaMode.BLEND) {
-                material.color or -0x1000000
-            } else material.color
+            val factor = material.linearColor
+            val color = material.entityColor().abgr
             var flags = if (!normals || material.needsTangents) SPLIT else 0
             if (morphAttributes || uv.rotation != 0f || uv.scaleU < 0f || uv.scaleV < 0f) flags = flags or REBUILD
-            if (material.surface is PbrSurface) flags = flags or LINEAR
+            if (factor != null) flags = flags or LINEAR_FACTOR
+            else if (material.surface is PbrSurface) flags = flags or LINEAR
+            if (material.entityOpaque) flags = flags or OPAQUE
             if (material.unlit) flags = flags or UNLIT
             putInt(part.indexCount).putInt(color).putInt(flags or (layer.toInt() shl 16)).putInt(0)
             putFloat(c * uv.scaleU).putFloat(-s * uv.scaleV).putFloat(s * uv.scaleU).putFloat(c * uv.scaleV)
             putFloat(uv.offsetU).putFloat(uv.offsetV)
+            putFloat(factor?.x() ?: 1f).putFloat(factor?.y() ?: 1f).putFloat(factor?.z() ?: 1f)
         }
     }
 }

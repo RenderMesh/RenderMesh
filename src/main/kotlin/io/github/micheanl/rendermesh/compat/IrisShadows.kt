@@ -14,11 +14,18 @@ internal object IrisShadows {
     private val camera = Vector3d()
     private var captured = false
     private var entities = false
+    var submitted = false
+        private set
+
+    fun beginFrame() {
+        submitted = false
+    }
 
     fun capture(modelView: Matrix4fc, shadowProjection: Matrix4fc, x: Double, y: Double, z: Double) {
         view.set(modelView)
         projection.set(shadowProjection)
         camera.set(x, y, z)
+        submitted = false
         captured = true
         entities = false
     }
@@ -36,5 +43,6 @@ internal object IrisShadows {
         poses.setIdentity()
         poses.mulPose(view)
         ClientEntrypoint.scene.submitShadows(collector, poses, view, projection, camera)
+        submitted = true
     }
 }

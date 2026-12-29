@@ -26,6 +26,7 @@ import org.lwjgl.system.MemoryStack
 
 internal class GpuSurface(
     material: Material, textures: GpuTextures, resources: GpuResources, source: Surface = requireNotNull(material.surface),
+    animated: AnimatedUniforms? = null,
 ) {
     enum class Slot(val uniform: String) {
         PROPERTIES("PropertiesMap"), NORMAL("NormalMap"), OCCLUSION("OcclusionMap"), EMISSION("EmissionMap"),
@@ -34,7 +35,8 @@ internal class GpuSurface(
         SPECULAR_GLOSSINESS("SpecularGlossinessMap"),
         SPECULAR("SpecularMap"), SPECULAR_COLOR("SpecularColorMap"), COAT("CoatMap"),
         COAT_ROUGHNESS("CoatRoughnessMap"), COAT_NORMAL("CoatNormalMap"),
-        ANISOTROPY("AnisotropyMap"),
+        ANISOTROPY("AnisotropyMap"), BENT_NORMAL("BentNormalMap"), RETROREFLECTION("RetroreflectionMap"),
+        SCATTER_STRENGTH("ScatterStrengthMap"), SCATTER_COLOR("ScatterColorMap"), SCATTER_COMBINED("ScatterCombinedMap"),
         SHEEN("SheenMap"), SHEEN_COLOR("SheenColorMap"), SHEEN_ROUGHNESS("SheenRoughnessMap"),
         FILM("FilmMap"), FILM_STRENGTH("FilmStrengthMap"), FILM_THICKNESS("FilmThicknessMap"),
         DIFFUSE_TRANSMISSION("DiffuseTransmissionMap"),
@@ -58,7 +60,7 @@ internal class GpuSurface(
 
     init {
         MemoryStack.stackPush().use { stack ->
-            val data = stack.malloc(160 + 19 * 32)
+            val data = stack.malloc(MAX_BYTES)
             fun bind(slot: Slot, map: TextureMap?, content: Content = Content.COLOR) {
                 if (map == null) return
                 bindings.add(Binding(slot, map, content, textures))
@@ -101,7 +103,14 @@ internal class GpuSurface(
                         val rgb = diffuse.color
                         data.putFloat(rgb.x()).putFloat(rgb.y()).putFloat(rgb.z()).putFloat(diffuse.strength)
                     }
-                    val transmission = surface.transmission
+                    val transmission = surface.transmission?.takeIf { optics.refractive }
+                    if (surface.preserveLayers && animated == null) {
+                        surface.transmission?.texture?.let { textures.image(it, Content.LINEAR) }
+                        surface.scatter?.strengthMap?.let { textures.image(it, Content.LINEAR) }
+                        surface.scatter?.colorMap?.let { textures.image(it, Content.SRGB) }
+                        diffuse?.strengthMap?.let { textures.image(it, Content.LINEAR) }
+                        sheen?.roughnessMap?.let { textures.image(it, Content.LINEAR) }
+                    }
                     val volume = surface.volume
                     if (transmission != null || volume != null) {
                         val ior = specular.ior
@@ -113,7 +122,19 @@ internal class GpuSurface(
                     if (volume != null) {
                         val rgb = volume.attenuationColor
                         data.putFloat(volume.absorption(rgb.x())).putFloat(volume.absorption(rgb.y()))
-                            .putFloat(volume.absorption(rgb.z())).putInt(0)
+                            .putFloat(volume.absorption(rgb.z())).putFloat(volume.meanScale)
+                        val m = volume.meshFromModel
+                        data.putFloat(m.m00()).putFloat(m.m01()).putFloat(m.m02()).putInt(0)
+                        data.putFloat(m.m10()).putFloat(m.m11()).putFloat(m.m12()).putInt(0)
+                        data.putFloat(m.m20()).putFloat(m.m21()).putFloat(m.m22()).putInt(0)
+                    }
+                    val retro = surface.retroreflection
+                    if (retro != null) data.putFloat(retro.strength).putFloat(0f).putLong(0L)
+                    val scatter = surface.scatter?.takeIf { optics.refractive }
+                    if (scatter != null) {
+                        val rgb = scatter.color
+                        data.putFloat(rgb.x()).putFloat(rgb.y()).putFloat(rgb.z()).putFloat(scatter.strength)
+                        data.putFloat(scatter.anisotropy).putFloat(0f).putLong(0L)
                     }
                     val propertySlot = when (surface.propertyChannels) {
                         RoughnessMetallicChannels.MER -> Slot.PROPERTIES_MER
@@ -136,6 +157,15 @@ internal class GpuSurface(
                         bind(Slot.COAT_NORMAL, coat.normal, Content.PBR_NORMAL)
                     }
                     bind(Slot.ANISOTROPY, anisotropy?.texture, Content.LINEAR)
+                    bind(Slot.BENT_NORMAL, surface.bentNormal, Content.NORMAL)
+                    bind(Slot.RETROREFLECTION, retro?.texture, Content.LINEAR)
+                    if (scatter != null) {
+                        if (scatter.strengthMap == scatter.colorMap) bind(Slot.SCATTER_COMBINED, scatter.colorMap, Content.SRGB)
+                        else {
+                            bind(Slot.SCATTER_STRENGTH, scatter.strengthMap, Content.LINEAR)
+                            bind(Slot.SCATTER_COLOR, scatter.colorMap, Content.SRGB)
+                        }
+                    }
                     if (sheen != null) {
                         if (sheen.colorMap == sheen.roughnessMap) bind(Slot.SHEEN, sheen.colorMap, Content.SRGB)
                         else {
@@ -222,7 +252,8 @@ internal class GpuSurface(
             }
             slots = bindings.map { it.slot }
             val device = RenderSystem.getDevice()
-            uniform = resources.track(device.createBuffer({ "Surface" }, GpuBuffer.USAGE_UNIFORM, data.flip())).slice()
+            uniform = animated?.upload(data.flip())
+                ?: resources.track(device.createBuffer({ "Surface" }, GpuBuffer.USAGE_UNIFORM, data.flip())).slice()
         }
     }
 
@@ -244,6 +275,8 @@ internal class GpuSurface(
     }
 
     companion object {
+        const val MAX_BYTES = 16 * 16 + 23 * 32
+
         fun layout(slots: List<Slot>): BindGroupLayout = BindGroupLayout.builder().apply {
             withUniform("Surface", UniformType.UNIFORM_BUFFER)
             for (slot in slots) withUniform(slot.uniform, UniformType.COMBINED_IMAGE_SAMPLER)

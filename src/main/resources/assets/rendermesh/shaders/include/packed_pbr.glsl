@@ -15,20 +15,60 @@ vec3 conductor(int id) {
 #endif
 
 #ifdef PARALLAX
-vec2 parallaxOffset(vec2 st) {
+mat3 reliefFrame;
+vec2 reliefDx;
+vec2 reliefDy;
+vec2 reliefUv;
+float reliefDepth;
+
+float depthAt(vec2 st) {
+    return 1.0 - textureGrad(NormalMap, st, reliefDx, reliefDy).a;
+}
+
+vec2 parallaxOffset(vec2 st, vec3 eye) {
+    reliefDepth = 0.0;
+    reliefDx = dFdx(st);
+    reliefDy = dFdy(st);
     vec3 dx = dFdx(relativePosition);
     vec3 dy = dFdy(relativePosition);
-    vec2 du = dFdx(st);
-    vec2 dv = dFdy(st);
-    float det = du.x * dv.y - dv.x * du.y;
-    vec3 t = (dx * dv.y - dy * du.y) * sign(det);
-    vec3 b = (dy * du.x - dx * dv.x) * sign(det);
-    vec3 n = cross(dx, dy);
-    float distance = max(0.1 * length(relativePosition),
-        abs(dot(relativePosition, n)) * inversesqrt(max(1e-20, dot(n, n))));
-    vec2 view = vec2(dot(t, relativePosition), dot(b, relativePosition));
-    view *= inversesqrt(max(vec2(1e-20), vec2(dot(t, t), dot(b, b))));
-    float depth = 1.0 - texture(NormalMap, st).a;
-    return view * (depth * Factors.y / max(distance, 1e-6));
+    float det = reliefDx.x * reliefDy.y - reliefDy.x * reliefDx.y;
+    vec3 t = (dx * reliefDy.y - dy * reliefDx.y) * sign(det);
+    vec3 b = (dy * reliefDx.x - dx * reliefDy.x) * sign(det);
+    vec3 n = cross(t, b);
+    if (dot(n, n) < 1e-30) return vec2(0.0);
+    n = normalize(n);
+    reliefFrame = transpose(mat3(normalize(t), normalize(b), dot(n, eye) < 0.0 ? -n : n));
+    vec3 view = reliefFrame * eye;
+    vec2 slope = -view.xy * (Factors.y / max(0.1, view.z));
+    float gap = depthAt(st);
+    int steps = int(clamp(ceil(length(slope * vec2(textureSize(NormalMap, 0)))), 8.0, 32.0));
+    float stride = 1.0 / float(steps);
+    for (int i = 0; i < steps && gap > 0.0; ++i) {
+        float level = float(i + 1) * stride;
+        float next = depthAt(st + slope * level) - level;
+        if (next <= 0.0) {
+            reliefDepth = level + stride * next / (gap - next);
+            break;
+        }
+        gap = next;
+    }
+    reliefUv = st + slope * reliefDepth;
+    return slope * reliefDepth;
+}
+
+float parallaxVisibility(vec3 light) {
+    if (reliefDepth <= 0.0) return 1.0;
+    vec3 ray = reliefFrame * light;
+    if (ray.z <= 0.0) return 1.0;
+    vec2 slope = ray.xy * (Factors.y * reliefDepth / max(ray.z, 0.1));
+    if (dot(slope, slope) < 1e-12) return 1.0;
+    float obstruction = 0.0;
+    for (int i = 1; i <= 10; ++i) {
+        float stepSize = float(i) / 11.0;
+        float height = reliefDepth * (1.0 - stepSize) - depthAt(reliefUv + slope * stepSize);
+        obstruction = max(obstruction, height / stepSize);
+        if (obstruction > 0.1) return 0.0;
+    }
+    return 1.0 - smoothstep(0.01, 0.1, obstruction);
 }
 #endif

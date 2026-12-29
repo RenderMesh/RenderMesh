@@ -13,7 +13,12 @@ layout(push_constant) uniform PackTransform {
 #define PACK_PBR
 #include <rendermesh:pbr_inputs.glsl>
 
-#ifdef TRANSMISSION_ONLY
+#ifdef DETAILS_ONLY
+layout(location = 0) out vec4 packedDetails;
+#ifdef SECONDARY_UV
+layout(location = 1) flat in int detailTile;
+#endif
+#elif defined(TRANSMISSION_ONLY)
 layout(location = 0) out vec4 packedTransmission;
 #else
 layout(location = 0) out vec4 packedNormal;
@@ -36,8 +41,52 @@ layout(location = 2) out vec4 packedTransmission;
 #endif
 #endif
 
-#if defined(IRIDESCENCE) && defined(LAB_PBR)
+#if defined(IRIDESCENCE) && (defined(LAB_PBR) || defined(DETAILS_ONLY))
 #include <rendermesh:iridescence.glsl>
+#endif
+
+#ifdef ANISOTROPY
+vec2 brushing() {
+    vec2 direction = Anisotropy.yz;
+    float weight = Anisotropy.x;
+#ifdef ANISOTROPY_MAP
+    vec3 controls = readMap(AnisotropyMap, ANISOTROPY_MAP, vec4(1.0, 0.5, 1.0, 1.0)).rgb;
+    direction = mat2(direction, vec2(-direction.y, direction.x)) * (controls.xy * 2.0 - 1.0);
+    weight *= controls.z;
+#endif
+    return direction * (weight * inversesqrt(max(1e-12, dot(direction, direction))));
+}
+#endif
+
+#ifdef SHEEN
+vec4 sheenLayer() {
+    vec4 sheen = Sheen;
+#ifdef SHEEN_MAP
+    vec4 packedSheen = readMap(SheenMap, SHEEN_MAP, vec4(1.0));
+    sheen *= vec4(toLinear(packedSheen.rgb), packedSheen.a);
+#endif
+#ifdef SHEEN_COLOR_MAP
+    sheen.rgb *= toLinear(readMap(SheenColorMap, SHEEN_COLOR_MAP, vec4(1.0)).rgb);
+#endif
+#ifdef SHEEN_ROUGHNESS_MAP
+    sheen.a *= readMap(SheenRoughnessMap, SHEEN_ROUGHNESS_MAP, vec4(1.0)).a;
+#endif
+    return sheen;
+}
+#endif
+
+#ifdef CLEARCOAT
+vec2 coatLayer() {
+    float coat = Coat.x;
+    float coatRoughness = Coat.y;
+#ifdef COAT_MAP
+    coat *= readMap(CoatMap, COAT_MAP, vec4(1.0)).r;
+#endif
+#ifdef COAT_ROUGHNESS_MAP
+    coatRoughness *= readMap(CoatRoughnessMap, COAT_ROUGHNESS_MAP, vec4(1.0)).g;
+#endif
+    return vec2(coat, coatRoughness);
+}
 #endif
 
 void main() {
@@ -45,6 +94,7 @@ void main() {
     vec3 pixel = vec3(gl_FragCoord.xy, 1.0);
     coordinates = vec4(dot(inverseU.xyz, pixel), dot(inverseV.xyz, pixel), 0.0, 0.0);
 #endif
+#if !defined(DETAILS_ONLY) || defined(SCATTER)
     vec4 properties = vec4(1.0);
 #ifdef PROPERTIES_MAP
     properties = readMap(PropertiesMap, PROPERTIES_MAP, properties);
@@ -63,13 +113,54 @@ void main() {
 #if defined(VOLUME) || defined(TRANSMISSION)
     vec2 optical = opticalProperties();
 #ifdef VOLUME
-    vec3 filterColor = attenuation(optical.y);
+    vec3 filterColor = attenuation(optical.y * VolumeScale);
 #else
     vec3 filterColor = vec3(1.0);
 #endif
 #endif
+#ifdef SCATTER
+    vec4 medium = scatterProperties();
+    float scatterWeight = medium.a * optical.x * (1.0 - metallic);
+#ifdef VOLUME
+    if (Optical.w > 0.0) scatterWeight *= 1.0 - dot(filterColor, vec3(0.2126, 0.7152, 0.0722));
+#endif
+#endif
+#endif
+#ifdef DETAILS_ONLY
+#ifndef SECONDARY_UV
+    int detailTile = int(inverseU.w);
+#endif
+    packedDetails = vec4(0.0);
+    if (detailTile == 0) {
+#ifdef CLEARCOAT
+        packedDetails.xy = coatLayer();
+#endif
+#ifdef ANISOTROPY
+        packedDetails.zw = brushing();
+#endif
+    } else if (detailTile == 1) {
+#ifdef SHEEN
+        packedDetails = sheenLayer();
+#endif
+    } else if (detailTile == 2) {
+#ifdef IRIDESCENCE
+        packedDetails.xyz = vec3(filmParameters(), Film.y);
+#endif
+#ifdef RETROREFLECTION
+        packedDetails.w = retroStrength();
+#endif
+    } else {
+#ifdef SCATTER
+        packedDetails = vec4(medium.rgb * scatterWeight, 0.5 + 0.5 * ScatterPhase.x);
+#endif
+    }
+#else
 #ifdef TRANSMISSION
-    packedTransmission = vec4(toSrgb(filterColor), optical.x * (1.0 - metallic));
+    float through = optical.x * (1.0 - metallic);
+#ifdef SCATTER
+    if (Optical.w <= 0.0) through *= 1.0 - medium.a;
+#endif
+    packedTransmission = vec4(toSrgb(filterColor), through);
 #endif
 #ifndef TRANSMISSION_ONLY
 #ifdef SPECULAR_GLOSSINESS
@@ -83,10 +174,7 @@ void main() {
     float roughness = Factors.y * properties.g;
 #endif
 #ifdef ANISOTROPY
-    float stretch = Anisotropy.x;
-#ifdef ANISOTROPY_MAP
-    stretch *= readMap(AnisotropyMap, ANISOTROPY_MAP, vec4(1.0)).b;
-#endif
+    float stretch = length(brushing());
     float alpha = roughness * roughness;
     roughness = sqrt(sqrt(alpha * mix(alpha, 1.0, stretch * stretch)));
 #endif
@@ -117,28 +205,13 @@ void main() {
 #endif
     float reflectance = dot(dielectric, vec3(0.2126, 0.7152, 0.0722));
 #ifdef SHEEN
-    vec4 sheen = Sheen;
-#ifdef SHEEN_MAP
-    vec4 packedSheen = readMap(SheenMap, SHEEN_MAP, vec4(1.0));
-    sheen *= vec4(toLinear(packedSheen.rgb), packedSheen.a);
-#endif
-#ifdef SHEEN_COLOR_MAP
-    sheen.rgb *= toLinear(readMap(SheenColorMap, SHEEN_COLOR_MAP, vec4(1.0)).rgb);
-#endif
-#ifdef SHEEN_ROUGHNESS_MAP
-    sheen.a *= readMap(SheenRoughnessMap, SHEEN_ROUGHNESS_MAP, vec4(1.0)).a;
-#endif
+    vec4 sheen = sheenLayer();
     roughness = mix(roughness, max(roughness, sheen.a), max(max(sheen.r, sheen.g), sheen.b));
 #endif
 #ifdef CLEARCOAT
-    float coat = Coat.x;
-    float coatRoughness = Coat.y;
-#ifdef COAT_MAP
-    coat *= readMap(CoatMap, COAT_MAP, vec4(1.0)).r;
-#endif
-#ifdef COAT_ROUGHNESS_MAP
-    coatRoughness *= readMap(CoatRoughnessMap, COAT_ROUGHNESS_MAP, vec4(1.0)).g;
-#endif
+    vec2 coatValues = coatLayer();
+    float coat = coatValues.x;
+    float coatRoughness = coatValues.y;
 #ifdef COAT_NORMAL_MAP
     vec3 coatNormal = readMap(CoatNormalMap, COAT_NORMAL_MAP, vec4(0.5, 0.5, 1.0, 1.0)).xyz * 2.0 - 1.0;
     coatNormal.xy *= Coat.z;
@@ -146,6 +219,10 @@ void main() {
 #endif
     reflectance = mix(reflectance, max(0.04, reflectance), coat);
     roughness = mix(roughness, min(roughness, coatRoughness), coat);
+#endif
+#ifdef BENT_NORMAL_MAP
+    vec3 bent = readMap(BentNormalMap, BENT_NORMAL_MAP, vec4(0.5, 0.5, 1.0, 1.0)).rgb * 2.0 - 1.0;
+    ao *= clamp(bent.z, 0.0, 1.0);
 #endif
     n = dot(n, n) < 1e-20 ? vec3(0.0, 0.0, 1.0) : normalize(n);
     vec3 emission = Emissive;
@@ -171,6 +248,9 @@ void main() {
 #ifdef LAB_PBR
     float material = metallic >= 0.5 ? 1.0 : min(229.0 / 255.0, reflectance);
     float scattering = 0.0;
+#ifdef SCATTER
+    if (scatterWeight > 0.0) scattering = (65.0 + 190.0 * scatterWeight) / 255.0;
+#endif
 #ifdef PROPERTIES_MERS_MAP
     if (properties.a > 0.0) scattering = (65.0 + 190.0 * properties.a) / 255.0;
 #endif
@@ -183,6 +263,7 @@ void main() {
 #else
     packedNormal = vec4(n * 0.5 + 0.5, 1.0);
     packedSpecular = vec4(1.0 - roughness, metallic, glow, 1.0);
+#endif
 #endif
 #endif
 }

@@ -61,7 +61,7 @@ internal class SceneLighting(private val world: EditorSession) : AutoCloseable {
     }
 
     fun update(visible: Boolean) {
-        val config = if (visible && ShaderLoaders.active == null) options else null
+        val config = if (visible && ShaderLoaders.supportsWorldLighting) options else null
         if (applied === config) return
         if (applied != null) restore()
         applied = config

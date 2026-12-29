@@ -4,9 +4,11 @@
 #include <rendermesh:color_space.glsl>
 
 uniform sampler2D Sampler0;
+#ifndef MASK_ONLY
 uniform sampler2D TransmittanceMap;
 #if defined(LAB_PBR) || defined(OLD_PBR)
 uniform sampler2D PropertiesMap;
+#endif
 #endif
 layout(push_constant) uniform Coverage {
     vec4 Factor;
@@ -15,6 +17,10 @@ layout(push_constant) uniform Coverage {
 layout(location = 0) out vec4 fragColor;
 
 void main() {
+#ifdef MASK_ONLY
+    vec4 base = texelFetch(Sampler0, ivec2(gl_FragCoord.xy), 0);
+    fragColor = vec4(base.rgb, step(Params.z, base.a * Factor.a));
+#else
     vec2 st = gl_FragCoord.xy * Params.xy;
     vec4 base = textureLod(Sampler0, st, 0.0);
     vec4 filterMap = textureLod(TransmittanceMap, st, 0.0);
@@ -32,4 +38,5 @@ void main() {
     float opacity = max(26.0 / 255.0, 1.0 - weight * light);
     vec3 tint = mix(linearBase, linearBase * filterColor, weight);
     fragColor = vec4(toSrgb(tint), coverage * opacity);
+#endif
 }

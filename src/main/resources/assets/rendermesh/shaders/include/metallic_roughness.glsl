@@ -4,6 +4,9 @@
 #if defined(VOLUME) || defined(TRANSMISSION)
 #include <rendermesh:transmission.glsl>
 #endif
+#ifdef SCATTER
+#include <rendermesh:scattering.glsl>
+#endif
 #ifdef ANISOTROPY
 #include <rendermesh:anisotropy.glsl>
 #endif
@@ -13,17 +16,24 @@
 #ifdef IRIDESCENCE
 #include <rendermesh:iridescence.glsl>
 vec4 filmResponse;
+float filmThickness;
 #endif
-#if defined(DIFFUSE_TRANSMISSION) || defined(LAB_PBR) || defined(PROPERTIES_MERS_MAP)
+#if defined(DIFFUSE_TRANSMISSION) || defined(SCATTER) || defined(LAB_PBR) || defined(PROPERTIES_MERS_MAP)
 vec3 backDiffuse;
+#endif
+#ifdef RETROREFLECTION
+#include <rendermesh:retroreflection.glsl>
+#endif
+#ifdef BENT_NORMAL_MAP
+vec3 bentNormal;
 #endif
 #ifdef IMAGE_BASED_LIGHTING
 #include <rendermesh:environment_light.glsl>
 #endif
 
-vec3 directLight(vec3 n, vec3 v, vec3 l, vec3 diffuse, vec3 reflectance, float grazing, float alphaSquared, bool baseLayer) {
+vec3 reflectedLight(vec3 n, vec3 v, vec3 l, vec3 diffuse, vec3 reflectance, float grazing, float alphaSquared, bool baseLayer) {
     float nl = dot(n, l);
-#if defined(DIFFUSE_TRANSMISSION) || defined(LAB_PBR) || defined(PROPERTIES_MERS_MAP)
+#if defined(DIFFUSE_TRANSMISSION) || defined(SCATTER) || defined(LAB_PBR) || defined(PROPERTIES_MERS_MAP)
     if (nl <= 0.0) return baseLayer ? backDiffuse * -nl : vec3(0.0);
 #else
     if (nl <= 0.0) return vec3(0.0);
@@ -49,22 +59,40 @@ vec3 directLight(vec3 n, vec3 v, vec3 l, vec3 diffuse, vec3 reflectance, float g
     }
     vec3 fresnel = mix(reflectance, vec3(grazing), pow(1.0 - vh, 5.0));
 #ifdef IRIDESCENCE
-    if (baseLayer) fresnel = mix(fresnel, filmResponse.rgb, filmResponse.a);
+    if (baseLayer && filmResponse.a > 0.0) fresnel = mix(fresnel, thinFilm(reflectance, vh, filmThickness), filmResponse.a);
 #endif
     float transmission = 1.0 - max(max(fresnel.r, fresnel.g), fresnel.b);
-    vec3 value = transmission * diffuse + fresnel * highlight;
-#ifdef SHEEN
-    if (baseLayer) value = value * baseWeight + sheenLight(nl, nv, nh);
+    return (transmission * diffuse + fresnel * highlight) * nl;
+}
+
+vec3 directLight(vec3 n, vec3 v, vec3 l, vec3 diffuse, vec3 reflectance, float grazing, float alphaSquared, bool baseLayer) {
+    vec3 value = reflectedLight(n, v, l, diffuse, reflectance, grazing, alphaSquared, baseLayer);
+#ifdef RETROREFLECTION
+    if (baseLayer && retro > 0.0 && dot(n, l) > 0.0) {
+        float distribution = returnDistribution(n, v, l, sqrt(alphaSquared));
+        vec3 returned = reflectedLight(n, reflect(-v, n), l, diffuse * distribution, reflectance, grazing, alphaSquared, true);
+        value = mix(value, returned, retro);
+    }
 #endif
-    return value * nl;
+#ifdef SHEEN
+    float nl = dot(n, l);
+    if (baseLayer && nl > 0.0) {
+        vec3 halfVector = v + l;
+        float nh = clamp(dot(n, halfVector) * inversesqrt(max(dot(halfVector, halfVector), 1e-20)), 0.0, 1.0);
+        value = value * baseWeight + sheenLight(nl, max(dot(n, v), 0.0001), nh) * nl;
+    }
+#endif
+#ifdef PARALLAX
+    value *= parallaxVisibility(l);
+#endif
+    return value;
 }
 
 #ifdef MODEL_LIGHTS
 #include <rendermesh:punctual_lights.glsl>
 #endif
 
-float normalVariance(sampler2D map, float coherence, float scale) {
-    if (textureQueryLevels(map) <= 1) return 0.0;
+float normalVariance(float coherence, float scale) {
     float deviation = (1.0 - coherence) * scale;
     return 0.5 * deviation * deviation;
 }
@@ -84,9 +112,16 @@ vec3 shadePbr(vec3 sampleColor, vec3 n, vec3 v) {
 #ifdef COAT_NORMAL_MAP
     vec2 coatSt = mapUv(COAT_NORMAL_MAP);
     vec4 coatSample = texture(CoatNormalMap, coatSt);
-    coatVariance = normalVariance(CoatNormalMap, coatSample.a, Coat.z);
+    coatVariance = normalVariance(coatSample.a, Coat.z);
     coatNormal = mappedNormal(n, coatSt, coatSample.rgb * 2.0 - 1.0, Coat.z);
 #endif
+#endif
+#ifdef BENT_NORMAL_MAP
+    vec2 bentSt = mapUv(BENT_NORMAL_MAP);
+    bentNormal = mappedNormal(n, bentSt, texture(BentNormalMap, bentSt).rgb * 2.0 - 1.0, 1.0);
+#endif
+#ifdef RETROREFLECTION
+    retro = retroStrength();
 #endif
     float ao = 1.0;
     float variance = 0.0;
@@ -101,7 +136,7 @@ vec3 shadePbr(vec3 sampleColor, vec3 n, vec3 v) {
 #else
     local = local * 2.0 - 1.0;
 #ifndef OLD_PBR
-    variance = normalVariance(NormalMap, normalSample.a, Factors.z);
+    variance = normalVariance(normalSample.a, Factors.z);
 #endif
 #endif
     n = mappedNormal(n, normalSt, local, Factors.z);
@@ -179,6 +214,9 @@ vec3 shadePbr(vec3 sampleColor, vec3 n, vec3 v) {
 #ifdef SPECULAR_COLOR_MAP
     specular.rgb *= toLinear(texture(SpecularColorMap, mapUv(SPECULAR_COLOR_MAP)).rgb);
 #endif
+#ifdef DISPERSION
+    specular.rgb = spectralReflectance(specular.rgb);
+#endif
     float grazing = mix(specular.a, 1.0, metallic);
     vec3 dielectric = min(specular.rgb, vec3(1.0)) * specular.a;
     vec3 reflectance = mix(dielectric, metalColor, metallic);
@@ -201,15 +239,20 @@ vec3 shadePbr(vec3 sampleColor, vec3 n, vec3 v) {
     scatter.a *= 1.0 - optics.x;
 #endif
     backDiffuse = scatter.rgb * (scatter.a * (1.0 - metallic));
-    vec3 ambientDiffuse = diffuse + backDiffuse;
-#else
-    vec3 ambientDiffuse = diffuse;
-#ifdef LAB_PBR
+#elif defined(SCATTER)
+    backDiffuse = vec3(0.0);
+#elif defined(LAB_PBR)
     backDiffuse = diffuse * scattering;
 #elif defined(PROPERTIES_MERS_MAP)
     backDiffuse = diffuse * properties.a;
     diffuse -= backDiffuse;
 #endif
+#ifdef SCATTER
+    scatterLight(n, 1.0 - metallic, optics, diffuse, backDiffuse);
+#endif
+    vec3 ambientDiffuse = diffuse;
+#if defined(SCATTER) || defined(DIFFUSE_TRANSMISSION) || defined(PROPERTIES_MERS_MAP)
+    ambientDiffuse += backDiffuse;
 #endif
 #if defined(SPECULAR_GLOSSINESS) && !defined(IMAGE_BASED_LIGHTING)
     ambientDiffuse *= 1.0 - max(max(reflectance.r, reflectance.g), reflectance.b);
@@ -221,6 +264,7 @@ vec3 shadePbr(vec3 sampleColor, vec3 n, vec3 v) {
 #endif
 #ifdef IRIDESCENCE
     vec2 layer = filmParameters();
+    filmThickness = layer.y;
     filmResponse = vec4(0.0);
     if (layer.x > 0.0) {
         vec3 film = thinFilm(reflectance, clamp(dot(n, v), 0.0, 1.0), layer.y);
@@ -240,22 +284,22 @@ vec3 shadePbr(vec3 sampleColor, vec3 n, vec3 v) {
 #ifdef IRIDESCENCE
     fresnelBack = mix(fresnelBack, filmResponse.rgb, filmResponse.a);
 #endif
-    float through = 1.0 - max(max(fresnelBack.r, fresnelBack.g), fresnelBack.b);
-#ifdef DIFFUSE_TRANSMISSION
+    vec3 through = 1.0 - fresnelBack;
+#if defined(DIFFUSE_TRANSMISSION) || defined(SCATTER)
     backDiffuse *= through;
 #endif
 #ifdef TRANSMISSION
-    float transmitted = through * (1.0 - metallic) * optics.x;
+    vec3 transmitted = through * (1.0 - metallic) * optics.x;
 #endif
 #endif
 #ifdef SHEEN
     vec3 sheenAmbient = prepareSheen(clamp(dot(n, v), 0.0, 1.0));
 #ifdef IMAGE_BASED_LIGHTING
-    indirect = indirect * baseWeight + sheenAmbient * texture(IrradianceMap, lightUv(n)).rgb * (EnvironmentRotation.z * ao);
+    indirect = indirect * baseWeight + sheenAmbient * clothRadiance(n, v) * (EnvironmentRotation.z * ao);
 #else
     indirect = indirect * baseWeight + sheenAmbient * MINECRAFT_AMBIENT_LIGHT * ao;
 #endif
-#ifdef DIFFUSE_TRANSMISSION
+#if defined(DIFFUSE_TRANSMISSION) || defined(SCATTER)
     backDiffuse *= baseWeight;
 #endif
 #ifdef TRANSMISSION
@@ -271,14 +315,24 @@ vec3 shadePbr(vec3 sampleColor, vec3 n, vec3 v) {
     emission += base * properties.r;
 #endif
     vec3 illumination = toLinear(lightColor);
+    vec3 blockBounce = vec3(0.0);
     float directScale = MINECRAFT_LIGHT_POWER;
 #ifdef IMAGE_BASED_LIGHTING
     directScale *= EnvironmentLighting.x;
-#ifdef SCENE_LIGHTS
-    if (EnvironmentLighting.y > 0.0) illumination = max(illumination, vec3(skyExposure * skyExposure));
+    if (EnvironmentLighting.y > 0.0) {
+        vec3 energy = reflectance;
+#ifdef IRIDESCENCE
+        energy = mix(energy, filmResponse.rgb, filmResponse.a);
 #endif
+        vec3 bounce = ambientDiffuse * (1.0 - energy) + energy;
+#ifdef SHEEN
+        bounce = bounce * baseWeight + sheenAmbient;
 #endif
-    vec3 result = (indirect + direct * directScale) * illumination + emission;
+        blockBounce = bounce * toLinear(localLight.rgb) * (ao * EnvironmentRotation.z);
+        illumination = vec3(1.0);
+    }
+#endif
+    vec3 result = (indirect + direct * directScale) * illumination + blockBounce + emission;
 #ifdef TRANSMITTANCE_MAP
     base *= toLinear(transmittance.rgb);
 #endif
@@ -288,7 +342,7 @@ vec3 shadePbr(vec3 sampleColor, vec3 n, vec3 v) {
 #ifdef VOLUME
     base *= attenuation(volumeDistance(n, optics.y));
 #endif
-    transmittedCoverage = transmitted * dot(base, vec3(0.2126, 0.7152, 0.0722));
+    transmittedCoverage = dot(transmitted * base, vec3(0.2126, 0.7152, 0.0722));
 #endif
 #ifdef CLEARCOAT
     float strength = Coat.x;
@@ -309,7 +363,7 @@ vec3 shadePbr(vec3 sampleColor, vec3 n, vec3 v) {
     highlight *= directScale;
 #ifdef IMAGE_BASED_LIGHTING
     vec3 coatEnergy;
-    highlight += indirectSpecular(coatNormal, v, coatRoughness, vec3(0.04), 1.0, coatEnergy) * (EnvironmentRotation.z * ao);
+    highlight += indirectSpecular(coatNormal, v, coatRoughness, vec3(0.04), 1.0, ao, false, coatEnergy) * EnvironmentRotation.z;
 #endif
     result = result * (1.0 - strength * fresnel) + highlight * strength * illumination;
 #if defined(TRANSMISSION) && !defined(SCENE_COLOR)
@@ -341,7 +395,7 @@ vec3 shadePbr(vec3 sampleColor, vec3 n, vec3 v) {
         result += value * light.radiance * light.visibility;
     }
 #endif
-#ifdef IMAGE_BASED_LIGHTING
+#if defined(IMAGE_BASED_LIGHTING) && !defined(PACK_SCENE)
     result = displayLight(result);
 #endif
     return toSrgb(result);

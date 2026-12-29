@@ -13,6 +13,7 @@ import java.util.IdentityHashMap
 internal class GpuTextures(private val resources: GpuResources) {
     private val samplers = MaterialSamplers(resources)
     private val surfaces = IdentityHashMap<Material, GpuSurface>()
+    private val opaque = IdentityHashMap<TextureImage?, Image>()
     private val singleLevel = IdentityHashMap<TextureImage?, Image>()
     private val filtered = Content.entries.associateWith { IdentityHashMap<TextureImage, Image>() }
 
@@ -23,13 +24,16 @@ internal class GpuTextures(private val resources: GpuResources) {
         state.copy(minFilter = nearest, magFilter = nearest, mipFilter = state.mipFilter?.let { nearest })
     } else state]
 
-    fun surface(material: Material): GpuSurface = surfaces.getOrPut(material) { GpuSurface(material, this, resources) }
+    fun surface(material: Material, owner: GpuResources = resources): GpuSurface =
+        if (owner !== resources) GpuSurface(material, this, owner)
+        else surfaces.getOrPut(material) { GpuSurface(material, this, resources) }
 
     fun view(map: TextureMap?, content: Content = Content.COLOR) = image(map, content).view
 
     fun image(map: TextureMap?, content: Content = Content.COLOR): Image {
         if (map?.sampler?.mipFilter == null) {
-            return singleLevel.getOrPut(map?.image) { TextureUploader.upload(map?.image, resources, null) }
+            val cache = if (content.opaqueBase) opaque else singleLevel
+            return cache.getOrPut(map?.image) { TextureUploader.upload(map?.image, resources, content, mipmapped = false) }
         }
         return filtered.getValue(content).getOrPut(map.image) { TextureUploader.upload(map.image, resources, content) }
     }

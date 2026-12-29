@@ -3,16 +3,19 @@ package io.github.micheanl.rendermesh
 import io.github.micheanl.rendermesh.animation.AnimationSampler
 import io.github.micheanl.rendermesh.animation.ExpressionWeights
 import io.github.micheanl.rendermesh.animation.Joint
+import io.github.micheanl.rendermesh.animation.MaterialAnimation
 import io.github.micheanl.rendermesh.animation.MorphWeights
 import io.github.micheanl.rendermesh.animation.Pose
 import io.github.micheanl.rendermesh.geometry.DynamicSurface
+import io.github.micheanl.rendermesh.material.Material
 
 @ModelDsl
-class ModelState internal constructor(model: Model, val surface: DynamicSurface?) {
+class ModelState internal constructor(private val model: Model, val surface: DynamicSurface?) {
     internal val slots = model.slots
     val pose = model.skeleton?.let(::Pose)
     val morphs = if (model.morphs.isEmpty()) null else MorphWeights(model.morphNames, model.expressionNames, slots)
     val animations = model.animations
+    internal val materials = if (animations.any { it.materialCount != 0 }) MaterialAnimation(model) else null
     private val sampler by lazy(LazyThreadSafetyMode.NONE) { AnimationSampler() }
     private val clips = model.clipNames
 
@@ -44,7 +47,10 @@ class ModelState internal constructor(model: Model, val surface: DynamicSurface?
         animate(clips.requireIndex(name), seconds, loop)
     }
 
+    fun material(part: Int): Material = (materials?.parts ?: model.parts)[part].material
+
     fun reset() {
+        materials?.reset()
         pose?.reset()
         morphs?.reset()
     }

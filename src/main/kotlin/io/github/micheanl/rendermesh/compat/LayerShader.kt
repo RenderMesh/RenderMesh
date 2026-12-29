@@ -15,7 +15,8 @@ internal object LayerShader {
 
     fun patch(vertex: String, fragment: String): Pair<String, String>? {
         if (!vertex.startsWith("#version 330 core\n") && !vertex.startsWith("#version 400 core\n") ||
-            !fragment.startsWith("#version 330 core\n") || "renderMesh" in vertex || "renderMesh" in fragment ||
+            !fragment.startsWith("#version 330 core\n") || "renderMeshLayers" in vertex || "renderMeshLayers" in fragment ||
+            "renderMeshMaterial" in vertex || "renderMeshMaterial" in fragment ||
             ATTRIBUTE !in vertex || ASSIGN !in vertex || input.findAll(vertex).count() != 2 ||
             VARYING !in fragment || "flat out ivec3 iris_entityInfo;" !in vertex ||
             "void main() {" !in vertex || "void main() {" !in fragment) return null

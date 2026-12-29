@@ -79,7 +79,7 @@ pub(crate) fn decode(
             geometry.emit(scene, mesh, transform, binding, Some(node))?;
             morphs[id] = first..scene.rig.targets.len() as u32;
         }
-        animations.emit(&doc, scene, &nodes, &morphs)?;
+        animations.emit(&doc, scene, &nodes, &morphs, &geometry.materials)?;
         if !roles.is_empty() && !scene.rig.targets.is_empty() {
             vrm::expressions(root, scene, &morphs)?;
         }

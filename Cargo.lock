@@ -696,7 +696,7 @@ checksum = "663ba70707f96e871406fe10d68128412e619b06d1d47cb91c3a4c6501176240"
 
 [[package]]
 name = "rendermesh"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "adler2",
  "base64-simd",

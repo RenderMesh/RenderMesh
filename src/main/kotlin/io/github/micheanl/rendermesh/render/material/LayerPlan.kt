@@ -61,7 +61,8 @@ internal class LayerPlan private constructor(
                 val map = material.baseColorMap ?: return null
                 val surface = material.surface as? MetallicRoughness ?: return null
                 if (material.alphaMode != AlphaMode.OPAQUE || material.unlit || material.emissionMap != null ||
-                    material.color != first.color || material.doubleSided != first.doubleSided || material.cutoff != first.cutoff ||
+                    material.color != first.color || material.linearColor != first.linearColor ||
+                    material.doubleSided != first.doubleSided || material.cutoff != first.cutoff ||
                     map.uvSet != base.uvSet || map.sampler != base.sampler || map.transform != base.transform ||
                     map.image.width != base.image.width || map.image.height != base.image.height ||
                     !surface.compatible(reference)) return null
@@ -110,6 +111,7 @@ internal class LayerPlan private constructor(
             properties == null && metallicMap == null && roughnessMap == null && normal == null && occlusion == null &&
                 emission == null && emissive.x() == 0f && emissive.y() == 0f && emissive.z() == 0f &&
                 clearcoat == null && anisotropy == null && sheen == null && iridescence == null &&
+                retroreflection == null && scatter == null && bentNormal == null &&
                 diffuseTransmission == null && transmission == null && volume == null &&
                 normalScale == other.normalScale && occlusionStrength == other.occlusionStrength &&
                 shaderFormat == other.shaderFormat && propertyChannels == other.propertyChannels &&

@@ -18,6 +18,7 @@ pub(super) struct Maps<'a, 'src> {
     pub scene: &'a mut Scene,
     pub cache: &'a mut Images,
     pub usage: Usage,
+    pub volume_offset: Option<usize>,
 }
 
 fn sampler(info: &Value) -> Result<u32> {

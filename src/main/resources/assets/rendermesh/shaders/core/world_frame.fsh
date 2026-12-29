@@ -20,7 +20,7 @@ void main() {
     vec4 point = depthPoint(uv, Frame.z);
     float depth = point.w;
     float mesh = texelFetch(ModelDepth, ivec2(gl_FragCoord.xy), 0).r;
-    vec3 color = toLinear(textureLod(SceneColor, uv, 0.0).rgb);
+    vec3 color = decodeScene(textureLod(SceneColor, uv, 0.0).rgb);
     vec4 view = InvProjection * vec4(point.xyz, 1.0);
     float distance = depth <= 0.0 ? 0.0 : min(65000.0, length(view.xyz) / max(view.w, 1e-6));
     if (mesh < 1.0 && 1.0 - mesh >= depth - max(0.00001, 0.008 * depth)) distance = -max(0.001, distance);

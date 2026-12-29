@@ -97,6 +97,15 @@ alias(
     visibility = ["//:__subpackages__"],
 )
 
+java_import(
+    name = "shader_loader_fixtures",
+    testonly = True,
+    jars = [
+        "@aetherium_26_4//file",
+        "@iris_26_4//file",
+    ],
+)
+
 kt_jvm_test(
     name = "rendermesh_test",
     size = "small",
@@ -105,6 +114,7 @@ kt_jvm_test(
     jvm_flags = ["--enable-native-access=ALL-UNNAMED"],
     kotlinc_opts = ":kotlin",
     main_class = "io.github.micheanl.rendermesh.test.RenderMeshTestKt",
+    runtime_deps = [":shader_loader_fixtures"],
     deps = ["@minecraft//:joml"],
 )
 

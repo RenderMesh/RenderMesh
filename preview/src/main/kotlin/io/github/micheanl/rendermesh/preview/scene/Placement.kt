@@ -26,7 +26,8 @@ internal enum class Tool {
 internal enum class Channel(private val textKey: String) {
     OCCLUSION("placement.occlusion"), SPECULAR("placement.specular"), CLEARCOAT("placement.clearcoat"), SHEEN("placement.sheen"),
     ANISOTROPY("placement.anisotropy"), IRIDESCENCE("placement.iridescence"), VOLUME("placement.volume"), DISPERSION("placement.dispersion"),
-    TOON("placement.toon"), ALBEDO("placement.albedo");
+    TOON("placement.toon"), ALBEDO("placement.albedo"), BENT_NORMAL("placement.bent_normal"),
+    RETROREFLECTION("placement.retroreflection"), SCATTER("placement.scatter");
     val label get() = tr(textKey)
 }
 

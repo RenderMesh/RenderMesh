@@ -39,6 +39,30 @@ static SRGB: LazyLock<[u8; 256]> = LazyLock::new(|| {
     })
 });
 
+static THRESHOLDS: LazyLock<[f32; 255]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let code = (i as f64 + 0.5) / 255.0;
+        if code <= 0.04045 {
+            (code / 12.92) as f32
+        } else {
+            ((code + 0.055) / 1.055).powf(2.4) as f32
+        }
+    })
+});
+
+fn modulate(part: &Part, raw: u32) -> u32 {
+    if raw == u32::MAX {
+        return part.color;
+    }
+    let mut rgba = raw.to_le_bytes();
+    for (value, factor) in rgba.iter_mut().zip(part.factor) {
+        let linear = factor * (f32::from(*value) / 255.0);
+        *value = THRESHOLDS.partition_point(|&threshold| threshold <= linear) as u8;
+    }
+    rgba[3] = (((part.color >> 24) * u32::from(rgba[3]) + 127) / 255) as u8;
+    u32::from_le_bytes(rgba)
+}
+
 fn multiply(a: u32, b: u32) -> u32 {
     if a == u32::MAX {
         return b;
@@ -89,11 +113,14 @@ pub fn pack(source: &[u8], data: &[u8], settings: &[u8], output: &mut [u8]) -> R
             .split_at_mut_checked(corners.len())
             .ok_or(Error::Layout)?;
         if attributes {
-            if transforms.len() != parts.len() * 4 || parts.len() > 1 << 29 {
+            if transforms.len() != parts.len() * 7 || parts.len() > 1 << 27 {
                 return Err(Error::Layout);
             }
-            for (matrix, part) in transforms.as_chunks_mut::<4>().0.iter_mut().zip(parts) {
-                for (out, value) in matrix.iter_mut().zip(part.transform) {
+            for (matrix, part) in transforms.as_chunks_mut::<7>().0.iter_mut().zip(parts) {
+                for (out, value) in matrix[..4].iter_mut().zip(part.transform) {
+                    *out = value.to_bits();
+                }
+                for (out, value) in matrix[4..].iter_mut().zip(part.factor) {
                     *out = value.to_bits();
                 }
             }
@@ -108,12 +135,18 @@ pub fn pack(source: &[u8], data: &[u8], settings: &[u8], output: &mut [u8]) -> R
     }
     let mut start = 0;
     for (id, part) in parts.iter().enumerate() {
-        let material = if attributes { (id as u32) << 3 } else { 0 };
+        let material = if attributes {
+            ((id as u32) << 5) | ((part.flags & (Part::LINEAR_FACTOR | Part::OPAQUE)) >> 1)
+        } else {
+            0
+        };
         let end = part.end as usize;
         if end < start || end > corners.len() {
             return Err(Error::Input);
         }
         let linear = part.flags & Part::LINEAR != 0;
+        let factor = part.flags & Part::LINEAR_FACTOR != 0;
+        let opaque = part.flags & Part::OPAQUE != 0;
         let tint = multiply(part.color, paint.tint);
         let light = if part.flags & Part::UNLIT != 0 {
             paint.full_bright
@@ -124,21 +157,35 @@ pub fn pack(source: &[u8], data: &[u8], settings: &[u8], output: &mut [u8]) -> R
         };
         for (c, vertex) in corners[start..end].iter().zip(&mut entries[start..end]) {
             let v = vertices.get(c.vertex() as usize).ok_or(Error::Input)?;
-            let raw = if layout.flags & Layout::COLORS != 0 {
+            let mut raw = if layout.flags & Layout::COLORS != 0 {
                 v.color
             } else {
                 u32::MAX
             };
+            if opaque && !attributes {
+                raw |= 0xff00_0000;
+            }
+            let base = if factor && !attributes {
+                let color = modulate(part, raw);
+                raw = u32::MAX;
+                color
+            } else {
+                part.color
+            };
             let (color, metadata) = if template {
                 (
-                    part.color,
+                    base,
                     [
                         raw,
                         u32::from(linear) | (c.triangle_position() << 1) | material,
                     ],
                 )
             } else {
-                let color = multiply(tint, raw);
+                let color = if factor {
+                    multiply(base, paint.tint)
+                } else {
+                    multiply(tint, raw)
+                };
                 (
                     if linear { encode(color) } else { color },
                     [0, part.flags & 0xffff_0000],

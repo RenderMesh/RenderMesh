@@ -1,11 +1,14 @@
 use super::document::Document;
 use super::textures::{Images, Maps};
 use crate::formats::json::*;
-use crate::formats::material::{Material, SINGLE_SIDED, UNLIT};
+use crate::formats::material::{Material, SINGLE_SIDED, UNLIT, layers};
 use crate::formats::scene::Scene;
+use crate::formats::transform::Transform;
 use crate::schema::{Error, Result};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+const LINEAR: u32 = 256;
+const ANIMATED: u32 = 512;
 const VARIANTS: &str = "KHR_materials_variants";
 pub(super) const LAYERED: u32 = 16;
 pub(super) const GLOSS: u32 = 32;
@@ -32,13 +35,69 @@ impl Usage {
     }
 }
 
+struct Cached {
+    usage: Usage,
+    volume: Option<Box<VolumeVariants>>,
+}
+
+struct VolumeVariants {
+    offset: usize,
+    size: usize,
+    by_transform: HashMap<[u32; 9], u32>,
+    indices: Vec<u32>,
+}
+
+fn volume_matrix(transform: &Transform) -> [u32; 9] {
+    transform
+        .mesh_from_model()
+        .map(|value| if value == 0.0 { 0 } else { value.to_bits() })
+}
+
+impl Cached {
+    fn select(&mut self, scene: &mut Scene, transform: &Transform) -> Result<Usage> {
+        let Some(volume) = &mut self.volume else {
+            return Ok(self.usage);
+        };
+        let key = volume_matrix(transform);
+        let material = if let Some(&id) = volume.by_transform.get(&key) {
+            id
+        } else {
+            let mut material = scene.materials[self.usage.material as usize];
+            let start = material.surface as usize - 1;
+            let next = scene.layers.len();
+            material.surface = u32::try_from(next + 1).map_err(|_| Error::Capacity)?;
+            scene.layers.extend_from_within(start..start + volume.size);
+            let offset = next + volume.offset;
+            scene.layers[offset..offset + 9].copy_from_slice(&key);
+            let id = u32::try_from(scene.materials.len()).map_err(|_| Error::Capacity)?;
+            scene.materials.push(material);
+            volume.indices.push(id);
+            volume.by_transform.insert(key, id);
+            id
+        };
+        Ok(Usage {
+            material,
+            ..self.usage
+        })
+    }
+}
+
 pub(super) struct Materials {
     variant: Option<u32>,
-    materials: HashMap<Option<usize>, Usage>,
+    materials: HashMap<Option<usize>, Cached>,
     images: Images,
+    animated: HashSet<usize>,
 }
 
 impl Materials {
+    pub(super) fn material_indices(&self, source: usize) -> Option<&[u32]> {
+        let cached = self.materials.get(&Some(source))?;
+        Some(match &cached.volume {
+            Some(volume) => &volume.indices,
+            None => std::slice::from_ref(&cached.usage.material),
+        })
+    }
+
     pub fn new(root: &Value, scene: &mut Scene, selected: Option<&str>) -> Result<Self> {
         let mut variant = None;
         if let Some(info) = root.extension(VARIANTS) {
@@ -54,7 +113,22 @@ impl Materials {
         if selected.is_some() && variant.is_none() {
             return Err(Error::Input);
         }
+        let mut animated = HashSet::new();
+        for clip in root.list("animations")? {
+            for channel in clip.list("channels")? {
+                if let Some(pointer) = channel
+                    .get("target")
+                    .and_then(|v| v.extension("KHR_animation_pointer"))
+                    .and_then(|v| v.text("pointer"))
+                    .and_then(|v| v.strip_prefix("/materials/"))
+                    .and_then(|v| v.split_once('/'))
+                {
+                    animated.insert(pointer.0.parse().map_err(|_| Error::Input)?);
+                }
+            }
+        }
         Ok(Self {
+            animated,
             variant,
             materials: HashMap::new(),
             images: Images::default(),
@@ -66,6 +140,7 @@ impl Materials {
         doc: &Document<'_>,
         scene: &mut Scene,
         primitive: &Value,
+        transform: &Transform,
     ) -> Result<Usage> {
         let mut id = primitive.index_of("material")?;
         if let Some(index) = self.variant
@@ -80,14 +155,15 @@ impl Materials {
                 }
             }
         }
-        if let Some(&usage) = self.materials.get(&id) {
-            return Ok(usage);
+        if let Some(cached) = self.materials.get_mut(&id) {
+            return cached.select(scene, transform);
         }
         let mut maps = Maps {
             doc,
             scene,
             cache: &mut self.images,
             usage: Usage::default(),
+            volume_offset: None,
         };
         let empty = Value::new_null();
         let info = match id {
@@ -97,13 +173,25 @@ impl Materials {
         let legacy = id.and_then(|i| doc.root.extension("VRM")?.get("materialProperties")?.get(i));
         let material = match legacy.map(|v| maps.legacy(info, v)).transpose()?.flatten() {
             Some(material) => material,
-            None => maps.material(info)?,
+            None => maps.material(info, id.is_some_and(|i| self.animated.contains(&i)))?,
         };
         let mut usage = maps.usage;
+        let volume_offset = maps.volume_offset;
         usage.toon = material.flags & MTOON != 0;
         usage.material = scene.materials.len() as u32;
         scene.materials.push(material);
-        self.materials.insert(id, usage);
+        let volume = volume_offset.map(|offset| {
+            let start = material.surface as usize - 1;
+            let key = volume_matrix(transform);
+            scene.layers[start + offset..start + offset + 9].copy_from_slice(&key);
+            Box::new(VolumeVariants {
+                offset,
+                size: scene.layers.len() - start,
+                by_transform: HashMap::from([(key, usage.material)]),
+                indices: vec![usage.material],
+            })
+        });
+        self.materials.insert(id, Cached { usage, volume });
         Ok(usage)
     }
 }
@@ -131,7 +219,7 @@ impl Maps<'_, '_> {
         start + 1
     }
 
-    fn material(&mut self, info: &Value) -> Result<Material> {
+    fn material(&mut self, info: &Value, animated: bool) -> Result<Material> {
         let toon = info
             .extension("VRMC_materials_mtoon")
             .filter(|v| matches!(v.text("specVersion"), Some("1.0" | "1.0-beta")));
@@ -152,14 +240,23 @@ impl Maps<'_, '_> {
                 self.map(pbr, "baseColorTexture")?,
             )
         };
-        let (mut flags, surface) = if let Some(toon) = toon {
-            (MTOON, self.toon(info, toon)?)
+        let mut data = Vec::with_capacity(32);
+        data.extend(color.map(f32::to_bits));
+        let mut flags = LINEAR | if animated { ANIMATED } else { 0 };
+        flags |= if let Some(toon) = toon {
+            self.toon(info, toon, &mut data)?;
+            MTOON
         } else if unlit {
-            (UNLIT, 0)
-        } else if let Some(gloss) = gloss {
-            (GLOSS, self.pbr(info, gloss, true)?)
+            UNLIT
         } else {
-            (LAYERED, self.pbr(info, pbr, false)?)
+            self.pbr(
+                info,
+                gloss.unwrap_or(pbr),
+                gloss.is_some(),
+                animated,
+                &mut data,
+            )?;
+            if gloss.is_some() { GLOSS } else { LAYERED }
         };
         if info.get("doubleSided").and_then(|v| v.as_bool()) != Some(true) {
             flags |= SINGLE_SIDED;
@@ -175,14 +272,20 @@ impl Maps<'_, '_> {
             alpha,
             texture,
             flags,
-            surface,
+            surface: self.layer(&data),
             name: self.scene.label(info.text("name").unwrap_or_default())?,
             cutoff: info.float("alphaCutoff", 0.5)?,
         })
     }
 
-    fn pbr(&mut self, info: &Value, pbr: &Value, gloss: bool) -> Result<u32> {
-        let mut data = Vec::with_capacity(40);
+    fn pbr(
+        &mut self,
+        info: &Value,
+        pbr: &Value,
+        gloss: bool,
+        animated: bool,
+        data: &mut Vec<u32>,
+    ) -> Result<()> {
         let normal = self.map(info, "normalTexture")?;
         let properties = self.map(
             pbr,
@@ -206,7 +309,7 @@ impl Maps<'_, '_> {
         if gloss {
             data.extend(pbr.vec_or("specularFactor", [1.0; 3])?.map(f32::to_bits));
             data.push(pbr.float("glossinessFactor", 1.0)?.to_bits());
-            return Ok(self.layer(&data));
+            return Ok(());
         }
         data.extend([
             pbr.float("metallicFactor", 1.0)?.to_bits(),
@@ -229,10 +332,15 @@ impl Maps<'_, '_> {
             self.map(specular, "specularTexture")?,
             self.map(specular, "specularColorTexture")?,
         ]);
+        let mask = data.len();
+        data.push(0);
+        let active =
+            |name: &str, enabled: bool| enabled || animated && info.extension(name).is_some();
         let coat = ext("KHR_materials_clearcoat");
         let strength = coat.float("clearcoatFactor", 0.0)?;
-        data.push(strength.to_bits());
-        if strength != 0.0 {
+        if active("KHR_materials_clearcoat", strength != 0.0) {
+            data[mask] |= layers::COAT;
+            data.push(strength.to_bits());
             data.extend([
                 coat.float("clearcoatRoughnessFactor", 0.0)?.to_bits(),
                 self.map(coat, "clearcoatTexture")?,
@@ -243,8 +351,9 @@ impl Maps<'_, '_> {
         }
         let anisotropy = ext("KHR_materials_anisotropy");
         let amount = anisotropy.float("anisotropyStrength", 0.0)?;
-        data.push(amount.to_bits());
-        if amount != 0.0 {
+        if active("KHR_materials_anisotropy", amount != 0.0) {
+            data[mask] |= layers::ANISOTROPY;
+            data.push(amount.to_bits());
             data.extend([
                 anisotropy.float("anisotropyRotation", 0.0)?.to_bits(),
                 self.map(anisotropy, "anisotropyTexture")?,
@@ -252,14 +361,14 @@ impl Maps<'_, '_> {
         }
         let sheen = ext("KHR_materials_sheen");
         let color = sheen.vec_or("sheenColorFactor", [0.0; 3])?;
-        data.push(u32::from(color != [0.0; 3]));
-        if color != [0.0; 3] {
+        if active("KHR_materials_sheen", color != [0.0; 3]) {
+            data[mask] |= layers::SHEEN;
             let roughness = sheen.float("sheenRoughnessFactor", 0.0)?;
             data.extend(color.map(f32::to_bits));
             data.extend([
                 roughness.to_bits(),
                 self.map(sheen, "sheenColorTexture")?,
-                if roughness == 0.0 {
+                if !animated && roughness == 0.0 {
                     0
                 } else {
                     self.map(sheen, "sheenRoughnessTexture")?
@@ -270,19 +379,17 @@ impl Maps<'_, '_> {
         let strength = iridescence.float("iridescenceFactor", 0.0)?;
         let low = iridescence.float("iridescenceThicknessMinimum", 100.0)?;
         let high = iridescence.float("iridescenceThicknessMaximum", 400.0)?;
-        if strength == 0.0
-            || (high == 0.0
-                && (low == high || iridescence.get("iridescenceThicknessTexture").is_none()))
-        {
-            data.push(0);
-        } else {
+        let film =
+            high != 0.0 || low != 0.0 && iridescence.get("iridescenceThicknessTexture").is_some();
+        if active("KHR_materials_iridescence", strength != 0.0 && film) {
+            data[mask] |= layers::FILM;
             data.extend([
                 strength.to_bits(),
                 iridescence.float("iridescenceIor", 1.3)?.to_bits(),
                 low.to_bits(),
                 high.to_bits(),
                 self.map(iridescence, "iridescenceTexture")?,
-                if low == high {
+                if !animated && low == high {
                     0
                 } else {
                     self.map(iridescence, "iridescenceThicknessTexture")?
@@ -291,8 +398,9 @@ impl Maps<'_, '_> {
         }
         let diffuse = ext("KHR_materials_diffuse_transmission");
         let scatter = diffuse.float("diffuseTransmissionFactor", 0.0)?;
-        data.push(scatter.to_bits());
-        if scatter != 0.0 {
+        if active("KHR_materials_diffuse_transmission", scatter != 0.0) {
+            data[mask] |= layers::DIFFUSE;
+            data.push(scatter.to_bits());
             data.extend(
                 diffuse
                     .vec_or("diffuseTransmissionColorFactor", [1.0; 3])?
@@ -305,8 +413,9 @@ impl Maps<'_, '_> {
         }
         let transmission = ext("KHR_materials_transmission");
         let refract = transmission.float("transmissionFactor", 0.0)?;
-        data.push(refract.to_bits());
-        if refract != 0.0 {
+        if active("KHR_materials_transmission", refract != 0.0) {
+            data[mask] |= layers::TRANSMISSION;
+            data.push(refract.to_bits());
             data.extend([
                 self.map(transmission, "transmissionTexture")?,
                 ext("KHR_materials_dispersion")
@@ -315,13 +424,14 @@ impl Maps<'_, '_> {
             ]);
         }
         let volume = ext("KHR_materials_volume");
-        let thickness = if scatter != 0.0 || refract != 0.0 {
+        let thickness = if animated || scatter != 0.0 || refract != 0.0 {
             volume.float("thicknessFactor", 0.0)?
         } else {
             0.0
         };
-        data.push(thickness.to_bits());
-        if thickness != 0.0 {
+        if active("KHR_materials_volume", thickness != 0.0) {
+            data[mask] |= layers::VOLUME;
+            data.push(thickness.to_bits());
             data.push(self.map(volume, "thicknessTexture")?);
             data.extend(
                 volume
@@ -333,12 +443,37 @@ impl Maps<'_, '_> {
                     .float("attenuationDistance", f32::INFINITY)?
                     .to_bits(),
             );
+            self.volume_offset = Some(data.len());
+            data.extend([0; 9]);
         }
-        Ok(self.layer(&data))
+        let retro = ext("KHR_materials_retroreflection");
+        let weight = retro.float("retroreflectionFactor", 0.0)?;
+        if active("KHR_materials_retroreflection", weight != 0.0) {
+            data[mask] |= layers::RETRO;
+            data.extend([weight.to_bits(), self.map(retro, "retroreflectionTexture")?]);
+        }
+        let medium = ext("KHR_materials_scatter");
+        let strength = medium.float("scatterStrengthFactor", 0.0)?;
+        if data[mask] & layers::TRANSMISSION != 0
+            && active("KHR_materials_scatter", strength != 0.0)
+        {
+            data[mask] |= layers::SCATTER;
+            data.push(strength.to_bits());
+            data.extend(
+                medium
+                    .vec_or("multiscatterColorFactor", [1.0; 3])?
+                    .map(f32::to_bits),
+            );
+            data.extend([
+                medium.float("scatterAnisotropy", 0.0)?.to_bits(),
+                self.map(medium, "scatterStrengthTexture")?,
+                self.map(medium, "multiscatterColorTexture")?,
+            ]);
+        }
+        Ok(())
     }
 
-    fn toon(&mut self, info: &Value, toon: &Value) -> Result<u32> {
-        let mut data = Vec::with_capacity(28);
+    fn toon(&mut self, info: &Value, toon: &Value, data: &mut Vec<u32>) -> Result<()> {
         data.extend(toon.vec_or("shadeColorFactor", [0.0; 3])?.map(f32::to_bits));
         data.extend([
             self.map(toon, "shadeMultiplyTexture")?,
@@ -370,6 +505,6 @@ impl Maps<'_, '_> {
             ]);
             data.extend(toon.vec_or("matcapFactor", [1.0; 3])?.map(f32::to_bits));
         }
-        Ok(self.layer(&data))
+        Ok(())
     }
 }

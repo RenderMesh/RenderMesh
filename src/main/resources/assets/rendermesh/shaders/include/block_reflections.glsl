@@ -63,5 +63,5 @@ vec4 reflectBlocks(vec3 p, vec3 n, vec3 ray, float roughness) {
     float emission = float(hit.block >> 28) / 15.0;
     float weight = hit.weight * (1.0 - smoothstep(0.27, 0.62, roughness));
     weight *= 1.0 - smoothstep(0.8, 3.0, footprint);
-    return vec4(albedo * (light + emission * emission), weight);
+    return vec4(albedo * (light * skyVisibility() + emission * emission), weight);
 }

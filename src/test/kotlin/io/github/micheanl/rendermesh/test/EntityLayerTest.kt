@@ -9,6 +9,7 @@ import org.joml.Vector2f
 import org.joml.Vector3f
 
 internal fun entityLayers() {
+    entityColors()
     verifyLayers(shortArrayOf(0, 1, Short.MIN_VALUE, -1), attributes = false)
     verifyLayers(ShortArray(65536) { it.toShort() }, attributes = true)
 }
@@ -54,7 +55,7 @@ private fun verifyLayers(codes: ShortArray, attributes: Boolean) {
             val template = plain.pack(true)
             val actual = layered.pack(true)
             check(template.vertices == actual.vertices && template.mapping == actual.mapping)
-            check(template.mapping?.remaining() == plain.count * 4 + if (attributes) codes.size * 16 else 0)
+            check(template.mapping?.remaining() == plain.count * 4 + if (attributes) codes.size * 28 else 0)
             check(runCatching { prepare(ShortArray(0)) }.exceptionOrNull() is IllegalArgumentException)
         }
     }

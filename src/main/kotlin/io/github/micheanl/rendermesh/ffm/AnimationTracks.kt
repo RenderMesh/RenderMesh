@@ -4,6 +4,7 @@ import io.github.micheanl.rendermesh.animation.Interpolation
 import io.github.micheanl.rendermesh.animation.JointTrack
 import io.github.micheanl.rendermesh.animation.KeyedMorphs
 import io.github.micheanl.rendermesh.animation.Keyframes
+import io.github.micheanl.rendermesh.animation.MaterialCurves
 import io.github.micheanl.rendermesh.animation.MorphWeights
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
@@ -13,6 +14,7 @@ import java.nio.ByteOrder.LITTLE_ENDIAN
 import java.util.IdentityHashMap
 
 internal class AnimationTracks {
+    val materials: MaterialCurves?
     val jointCount: Int
     val morphCount: Int
     val hasJoints get() = jointCount != 0
@@ -22,17 +24,19 @@ internal class AnimationTracks {
     private val ranges: IntArray
     private val frameBytes: Long
 
-    constructor(source: ByteBuffer) {
+    constructor(source: ByteBuffer, readMaterials: () -> MaterialCurves?) {
         val groups = source.int
         val poolBytes = source.int * 4L
+        materials = readMaterials()
         ranges = IntArray(groups * 2)
         source.asIntBuffer().get(ranges)
         source.position(source.position() + ranges.size * Int.SIZE_BYTES)
         val start = source.position()
         jointCount = source.getInt(start)
-        morphCount = source.getInt(start + 4)
-        frameBytes = (morphCount + 1L) * Float.SIZE_BYTES + jointCount * MATRIX_BYTES.toLong()
-        val layoutBytes = 8L + jointCount * TRACK_BYTES + groups * 4L
+        val width = source.getInt(start + 4)
+        morphCount = width - (materials?.width ?: 0)
+        frameBytes = (width + 1L) * Float.SIZE_BYTES + jointCount * MATRIX_BYTES.toLong()
+        val layoutBytes = 8L + jointCount * TRACK_BYTES + (groups + (materials?.count ?: 0)) * 4L
         val size = Math.toIntExact(layoutBytes + poolBytes)
         val input = MemorySegment.ofBuffer(source.slice(start, size))
         val storage = Arena.ofAuto().allocate(size.toLong(), 16).copyFrom(input).asReadOnly()
@@ -42,6 +46,7 @@ internal class AnimationTracks {
     }
 
     constructor(joints: List<JointTrack>, morphs: List<KeyedMorphs>) {
+        materials = null
         jointCount = joints.size
         ranges = IntArray(morphs.size * 2)
         val arena = Arena.ofAuto()

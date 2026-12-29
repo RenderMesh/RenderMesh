@@ -15,7 +15,12 @@ inline fun Material.edit(configure: MaterialBuilder.() -> Unit): Material {
 
 @ModelDsl
 class MaterialBuilder @PublishedApi internal constructor(var name: String, source: Material?) {
+    var linearColor = source?.linearColor
     var color = source?.color ?: -1
+        set(value) {
+            field = value
+            linearColor = null
+        }
     var baseColor: Rgba8
         get() = Rgba8.fromAbgr(color)
         set(value) { color = value.abgr }
@@ -53,10 +58,7 @@ class MaterialBuilder @PublishedApi internal constructor(var name: String, sourc
         surface = PackedPbrBuilder(surface as? PackedPbr).apply(configure).build(format)
     }
 
-    fun build(): Material {
-        val alpha = alphaMode ?: if (baseColor.opaque) AlphaMode.OPAQUE else AlphaMode.BLEND
-        return Material(name, color, baseColorMap, alpha, cutoff, unlit, doubleSided, surface, emissionMap)
-    }
+    fun build() = Material(name, color, baseColorMap, alphaMode, cutoff, unlit, doubleSided, surface, emissionMap, linearColor)
 }
 
 @ModelDsl
@@ -81,6 +83,10 @@ class PbrBuilder @PublishedApi internal constructor(source: MetallicRoughness?) 
     var diffuseTransmission = source?.diffuseTransmission
     var transmission = source?.transmission
     var volume = source?.volume
+    var retroreflection = source?.retroreflection
+    var scatter = source?.scatter
+    var bentNormal = source?.bentNormal
+    var preserveLayers = source?.preserveLayers ?: false
     var shaderFormat = source?.shaderFormat ?: PbrFormat.LAB_PBR
 
     fun anisotropy(strength: Float, rotation: Float = 0f, texture: TextureMap? = null) {
@@ -115,6 +121,17 @@ class PbrBuilder @PublishedApi internal constructor(source: MetallicRoughness?) 
         transmission = Transmission(strength, texture, dispersion)
     }
 
+    fun retroreflection(strength: Float, texture: TextureMap? = null) {
+        retroreflection = Retroreflection(strength, texture)
+    }
+
+    fun scatter(
+        strength: Float, r: Float = 1f, g: Float = 1f, b: Float = 1f, anisotropy: Float = 0f,
+        strengthMap: TextureMap? = null, colorMap: TextureMap? = null,
+    ) {
+        scatter = Scatter(strength, Vector3f(r, g, b), anisotropy, strengthMap, colorMap)
+    }
+
     fun volume(
         thickness: Float, thicknessMap: TextureMap? = null, attenuationDistance: Float = Float.POSITIVE_INFINITY,
         r: Float = 1f, g: Float = 1f, b: Float = 1f,
@@ -126,6 +143,7 @@ class PbrBuilder @PublishedApi internal constructor(source: MetallicRoughness?) 
         metallic, roughness, properties, normal, normalScale, occlusion, occlusionStrength,
         Vector3f(emissive), emission, specular, clearcoat, shaderFormat, metallicMap, roughnessMap, propertyChannels,
         anisotropy, sheen, iridescence, diffuseTransmission, transmission, volume,
+        retroreflection, scatter, bentNormal, preserveLayers,
     )
 }
 

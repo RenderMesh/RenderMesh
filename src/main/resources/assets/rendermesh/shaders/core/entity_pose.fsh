@@ -3,6 +3,7 @@
 
 #define BINDING(name)
 #include <rendermesh:vertex_deformation.glsl>
+#include <rendermesh:color_space.glsl>
 
 layout(push_constant) uniform EntitySize {
     int vertices;
@@ -42,7 +43,7 @@ vec2 uvAt(int id) {
     vec2 offset = vec2(0.0);
     vec4 color = vec4(0.0);
     attributesAt(id, offset, color);
-    int transform = vertices + 4 * int(texelFetch(EntityTemplate, base + 5).x >> 3u);
+    int transform = vertices + 7 * int(texelFetch(EntityTemplate, base + 5).x >> 5u);
     vec2 x = uintBitsToFloat(uvec2(texelFetch(EntityMapping, transform).r, texelFetch(EntityMapping, transform + 1).r));
     vec2 y = uintBitsToFloat(uvec2(texelFetch(EntityMapping, transform + 2).r, texelFetch(EntityMapping, transform + 3).r));
     uv += vec2(dot(x, offset), dot(y, offset));
@@ -52,7 +53,7 @@ vec2 uvAt(int id) {
 
 uint colorAt(int base, uint material) {
     uint vertex = texelFetch(EntityTemplate, base + 4).y;
-    uint linearColor = texelFetch(EntityTemplate, base + 5).x;
+    uint flags = texelFetch(EntityTemplate, base + 5).x;
     uvec4 color = (channels(material) * channels(tint) + 127u) / 255u;
     uvec4 rgba = channels(vertex);
 #ifdef MORPH_ATTRIBUTES
@@ -61,12 +62,18 @@ uint colorAt(int base, uint material) {
     attributesAt(base / ENTITY_PAIRS, uv, value);
     rgba = uvec4(value * 255.0 + 0.5);
 #endif
-    color = (color * rgba + 127u) / 255u;
-    if ((linearColor & 1u) != 0u) {
-        vec3 c = vec3(color.rgb) / 255.0;
-        vec3 srgb = mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lessThanEqual(c, vec3(0.0031308)));
-        color.rgb = uvec3(srgb * 255.0 + 0.5);
+    if ((flags & 16u) != 0u) rgba.a = 255u;
+    if ((flags & 8u) != 0u) {
+        int offset = vertices + 7 * int(flags >> 5u) + 4;
+        vec3 factor = uintBitsToFloat(uvec3(texelFetch(EntityMapping, offset).r,
+            texelFetch(EntityMapping, offset + 1).r, texelFetch(EntityMapping, offset + 2).r));
+        vec3 linear = clamp((vec3(rgba.rgb) / 255.0) * factor, 0.0, 1.0);
+        color = uvec4(toSrgb(linear) * 255.0 + 0.5, float(channels(material).a));
+        color.a = (color.a * rgba.a + 127u) / 255u;
+        rgba = channels(tint);
     }
+    color = (color * rgba + 127u) / 255u;
+    if ((flags & 1u) != 0u) color.rgb = uvec3(toSrgb(vec3(color.rgb) / 255.0) * 255.0 + 0.5);
     return color.r | (color.g << 8u) | (color.b << 16u) | (color.a << 24u);
 }
 

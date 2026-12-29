@@ -12,6 +12,7 @@ import io.github.micheanl.rendermesh.material.TextureMap
 import io.github.micheanl.rendermesh.material.ToonSurface
 import io.github.micheanl.rendermesh.material.Transmission
 import io.github.micheanl.rendermesh.material.edit
+import io.github.micheanl.rendermesh.material.withoutPackedEmission
 import io.github.micheanl.rendermesh.preview.scene.Appearance
 import io.github.micheanl.rendermesh.preview.scene.Channel
 
@@ -29,7 +30,7 @@ internal fun Material.applyControls(look: Appearance, base: TextureMap?, glow: T
     if (!look.emission) emissionMap = null
     val toon = surface is MToon || surface is ToonSurface
     val enabled = if (toon) look[Channel.TOON] else look.pbr
-    if (!enabled) surface = null
+    if (!enabled || unlit || look.unlit) surface = null
     when (val original = surface) {
         is MetallicRoughness -> pbr {
             if (!look.normals) {
@@ -39,7 +40,11 @@ internal fun Material.applyControls(look: Appearance, base: TextureMap?, glow: T
             if (!look.emission) {
                 emission = null
                 emissive.zero()
+                properties = original.withoutPackedEmission()
             }
+            if (!look.normals || !look[Channel.BENT_NORMAL]) bentNormal = null
+            if (!look[Channel.RETROREFLECTION]) retroreflection = null
+            if (!look[Channel.SCATTER]) scatter = null
             if (!look.transmission) transmission = null
             if (!look.diffuseTransmission) diffuseTransmission = null
             if (!look[Channel.OCCLUSION]) occlusion = null
@@ -67,20 +72,10 @@ internal fun Material.applyControls(look: Appearance, base: TextureMap?, glow: T
                 emissive.zero()
             }
         }
-        is PackedPbr -> {
-            val n = original.normal.takeIf { look.normals }
-            val s = original.specular.takeIf { look[Channel.SPECULAR] }
-            val dt = original.diffuseTransmission.takeIf { look.diffuseTransmission }
-            val tr = original.transmission.takeIf { look.transmission }
-            if (n == null && dt == null && tr == null && s == null) surface = null
-            else packed(original.format) {
-                specular = s
-                normal = n
-                if (n == null) heightScale = 0f
-                diffuseTransmission = dt
-                transmission = tr
-            }
-        }
+        is PackedPbr -> surface = original.channels(
+            look.normals, look[Channel.OCCLUSION], look[Channel.SPECULAR], look.emission,
+            look.diffuseTransmission, look.transmission,
+        )
         else -> Unit
     }
     unlit = look.unlit || this@applyControls.unlit

@@ -4,6 +4,9 @@
 uniform sampler2D Sampler0;
 layout(location = 0) out vec4 fragColor;
 
+#ifdef OPAQUE_LEVEL
+#define SRGB_LEVEL
+#endif
 #if defined(COLOR_LEVEL) || defined(SRGB_LEVEL)
 #include <rendermesh:color_space.glsl>
 #endif
@@ -60,6 +63,9 @@ void main() {
     fragColor.rgb = sum.a > 0.0 ? toSrgb(sum.rgb / sum.a) : vec3(0.0);
 #elif defined(SRGB_LEVEL)
     fragColor.rgb = toSrgb(fragColor.rgb);
+#ifdef OPAQUE_LEVEL
+    fragColor.a = 1.0;
+#endif
 #elif defined(PBR_NORMAL_LEVEL)
     float coherence = dot(fragColor.rgb, fragColor.rgb);
     fragColor.a = 1.0 - sqrt(max(0.0, 1.0 - coherence));

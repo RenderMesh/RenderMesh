@@ -77,6 +77,15 @@ internal class ImportedScene private constructor(
         return String(ByteArray(size).also { text.get(start, it) }, Charsets.UTF_8)
     }
 
+    fun materialParts(): Map<Int, IntArray> {
+        val ranges = buffer(Field.PARTS)
+        val parts = HashMap<Int, MutableList<Int>>()
+        for (i in 0 until ranges.remaining() / 32) {
+            parts.getOrPut(ranges.getInt(32 * i + 12)) { ArrayList() }.add(i)
+        }
+        return parts.mapValues { it.value.toIntArray() }
+    }
+
     fun parts(destination: MutableList<MeshPart>, materials: Array<Material>) {
         val ranges = buffer(Field.PARTS)
         while (ranges.hasRemaining()) {

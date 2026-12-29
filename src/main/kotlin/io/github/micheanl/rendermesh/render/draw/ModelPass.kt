@@ -10,6 +10,8 @@ import io.github.micheanl.rendermesh.render.backend.vulkan.drawMeshTasks
 import io.github.micheanl.rendermesh.render.lighting.EnvironmentMap
 import io.github.micheanl.rendermesh.render.lighting.GpuSceneLights
 import io.github.micheanl.rendermesh.render.lighting.WorldRadiance
+import io.github.micheanl.rendermesh.render.pipeline.Refraction
+import io.github.micheanl.rendermesh.render.pipeline.SceneTarget
 import io.github.micheanl.rendermesh.scene.InstanceStream
 import io.github.micheanl.rendermesh.scene.ModelBatch
 import net.minecraft.client.renderer.oit.OitStage
@@ -22,7 +24,8 @@ internal class ModelPass(
 
     fun draw(
         pass: RenderPass, transparent: Boolean, stage: OitStage?, lightmap: GpuTextureView, projection: GpuBufferSlice?,
-        refractive: Boolean = false, sceneColor: GpuTextureView? = null,
+        refractive: Boolean = false, sceneColor: GpuTextureView? = null, layer: RefractionLayer? = null,
+        target: SceneTarget? = null,
     ) {
         if (stream.visibleCount == 0) return
         val blended = transparent && stage == null || refractive && sceneColor == null
@@ -66,14 +69,14 @@ internal class ModelPass(
                     else -> geometry.posed
                 }
                 val lit = if (shaded && !batch.fogged) basePipeline.withoutFog else basePipeline
-                val color = if (sceneColor == null) lit else lit.withBackground
+                val color = if (sceneColor == null) lit else lit.withBackground(layer?.stage ?: Refraction.SINGLE)
                 val environment = when {
                     live?.reflections == true -> color.withEnvironment.withReflections
                     sky != null || live != null -> color.withEnvironment
                     else -> color
                 }
                 val terrain = if (live?.blocks != null) environment.withWorldBlocks else environment
-                val pipelines = if (shaded && lights.active && material.lit) terrain.withSceneLights else terrain
+                val pipelines = (if (shaded && lights.active && material.lit) terrain.withSceneLights else terrain).output(target)
                 val pipeline = when {
                     blended && !transparent -> pipelines.glass
                     blended -> pipelines.translucent
@@ -89,13 +92,14 @@ internal class ModelPass(
                     if (shaded) {
                         pass.setUniform("Sampler2", lightmap, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR))
                         if (pipelines.environment) {
-                            sky?.bind(pass)
-                            live?.bind(pass)
+                            sky?.bind(pass, pipelines.sheen)
+                            live?.bind(pass, pipelines.sheen)
                         }
                         if (pipelines.sceneLights) lights.bind(pass)
                         if (sceneColor != null) {
                             val sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR, sceneColor.mipLevels() > 1)
                             pass.setUniform("SceneColor", sceneColor, sampler)
+                            layer?.bind(pass)
                         }
                     }
                     if (useMesh) pass.setUniform("InstanceRows", stream.buffer.buffer())

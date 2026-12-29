@@ -411,7 +411,7 @@ internal class Inspector(val screen: EditorScreen, val c: EditorCanvas, val colu
         val light = scene.lighting
         val options = light.options
         section("section.environment") {
-            if (loader != null) note(tr("inspector.requires_native_rendering"), theme.focus)
+            if (!ShaderLoaders.supportsWorldLighting) note(tr("inspector.requires_native_rendering"), theme.focus)
             val choice = row()
             c.dropdown("light.map", choice, light.label, tr("section.environment")) {
                 screen.menu(choice, tr("section.environment"), light.choices.indexOf(options.environment).coerceAtLeast(0)) {

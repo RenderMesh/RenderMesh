@@ -8,6 +8,8 @@ import io.github.micheanl.rendermesh.geometry.PosedMesh
 import io.github.micheanl.rendermesh.geometry.Topology
 import io.github.micheanl.rendermesh.material.PackedPbr
 import io.github.micheanl.rendermesh.material.TextureTransform
+import io.github.micheanl.rendermesh.material.entityColor
+import io.github.micheanl.rendermesh.material.entityOpaque
 import kotlin.math.cos
 import kotlin.math.sin
 import net.minecraft.util.ARGB
@@ -20,6 +22,8 @@ internal class ModelVertices(private val geometry: PosedMesh) {
     fun range(part: MeshPart) = Range(part)
 
     inner class Range(part: MeshPart) {
+        private val material = part.material
+        val linearVertices = mesh.hasVertexColors && material.linearColor != null
         private val primitive = part.topology
         private val start = part.firstIndex
         private val end = start + part.indexCount
@@ -84,7 +88,13 @@ internal class ModelVertices(private val geometry: PosedMesh) {
         }
 
         private fun color(vertex: Int, tint: Int) = if (mesh.hasVertexColors) {
-            ARGB.multiply(tint, geometry.color(vertex).argb)
+            val raw = geometry.color(vertex)
+            val color = when {
+                linearVertices -> material.entityColor(raw)
+                material.entityOpaque -> raw.withAlpha(255)
+                else -> raw
+            }
+            ARGB.multiply(tint, color.argb)
         } else tint
 
         private fun emit(

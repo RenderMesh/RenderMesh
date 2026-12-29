@@ -1,4 +1,4 @@
-#if defined(NORMAL_MAP) || defined(COAT_NORMAL_MAP) || defined(ANISOTROPY)
+#if defined(NORMAL_MAP) || defined(COAT_NORMAL_MAP) || defined(ANISOTROPY) || defined(BENT_NORMAL_MAP)
 #ifdef TANGENTS
 layout(location = 6) in vec4 worldTangent;
 #endif

@@ -23,7 +23,7 @@ import org.lwjgl.system.MemoryStack
 
 internal class EmissionSource private constructor(
     material: Material, textures: GpuTextures, resources: GpuResources, map: TextureMap?, factor: Vector3fc,
-    mode: Int, content: Content,
+    mode: Int, content: Content, animated: AnimatedUniforms?,
 ) {
     val secondary = map != null && map.uvSet != material.primaryUv
     private val view = textures.view(map, content)
@@ -36,7 +36,9 @@ internal class EmissionSource private constructor(
         out.putFloat(c * uv.scaleU).putFloat(-s * uv.scaleV).putFloat(uv.offsetU).putFloat(0f)
         out.putFloat(s * uv.scaleU).putFloat(c * uv.scaleV).putFloat(uv.offsetV).putFloat(0f)
         out.putFloat(factor.x()).putFloat(factor.y()).putFloat(factor.z()).putFloat(mode.toFloat())
-        resources.track(RenderSystem.getDevice().createBuffer({ "Surface radiance" }, GpuBuffer.USAGE_UNIFORM, out.flip())).slice()
+        animated?.upload(out.flip()) ?: resources.track(
+            RenderSystem.getDevice().createBuffer({ "Surface radiance" }, GpuBuffer.USAGE_UNIFORM, out.flip()),
+        ).slice()
     }
 
     fun bind(pass: RenderPass) {
@@ -45,11 +47,13 @@ internal class EmissionSource private constructor(
     }
 
     companion object {
-        fun create(material: Material, textures: GpuTextures, resources: GpuResources): EmissionSource? {
+        fun create(
+            material: Material, textures: GpuTextures, resources: GpuResources, animated: AnimatedUniforms? = null,
+        ): EmissionSource? {
             material.emissionMap?.let {
-                return EmissionSource(material, textures, resources, it, Vector3f(1f), 1, Content.COLOR)
+                return EmissionSource(material, textures, resources, it, Vector3f(1f), 1, Content.COLOR, animated)
             }
-            val surface = material.surface
+            val surface = if (material.unlit) null else material.surface
             val properties = when (surface) {
                 is PackedPbr -> surface.specular?.takeIf {
                     if (surface.format == PbrFormat.LAB_PBR) it.image.hasPartialAlpha else it.image.hasBlue
@@ -63,10 +67,10 @@ internal class EmissionSource private constructor(
             }
             if (properties != null) {
                 val lab = surface is PackedPbr && surface.format == PbrFormat.LAB_PBR
-                val tint = material.baseColor.write(Vector3f())
+                val tint = material.writeColor(Vector3f())
                 val mode = if (surface is MetallicRoughness) 4 else if (lab) 2 else 3
                 return EmissionSource(material, textures, resources, properties, tint, mode,
-                    if (lab) Content.LAB_SPECULAR else Content.LINEAR)
+                    if (lab) Content.LAB_SPECULAR else Content.LINEAR, animated)
             }
             val factor: Vector3fc
             val map: TextureMap?
@@ -82,7 +86,7 @@ internal class EmissionSource private constructor(
                 else -> return null
             }
             if (factor.lengthSquared() == 0f) return null
-            return EmissionSource(material, textures, resources, map, factor, 0, Content.SRGB)
+            return EmissionSource(material, textures, resources, map, factor, 0, Content.SRGB, animated)
         }
     }
 }

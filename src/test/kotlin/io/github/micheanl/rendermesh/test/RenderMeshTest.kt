@@ -14,11 +14,15 @@ fun main() {
     decodeCollada()
     lookupTextures()
     materialTransforms()
+    pbrMaterials()
+    materialAnimations()
     mipCopies()
     layerPlans()
     entityLayers()
     entityCodes()
     layerShaders()
+    checkPackMaterials()
+    packFrames()
 }
 
 private fun buildModel() {

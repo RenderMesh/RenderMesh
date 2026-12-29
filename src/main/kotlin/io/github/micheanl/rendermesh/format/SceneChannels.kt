@@ -7,6 +7,7 @@ import io.github.micheanl.rendermesh.ModelDisplay
 import io.github.micheanl.rendermesh.ModelCamera
 import io.github.micheanl.rendermesh.ModelLight
 import io.github.micheanl.rendermesh.animation.AnimationClip
+import io.github.micheanl.rendermesh.animation.MaterialCurves
 import io.github.micheanl.rendermesh.camera.CameraLens
 import io.github.micheanl.rendermesh.ffm.AnimationTracks
 import io.github.micheanl.rendermesh.ffm.ImportedScene
@@ -48,8 +49,17 @@ internal fun ImportedScene.attachChannels(mesh: ModelBuilder) {
         }
     }
     animations?.let { data ->
+        val parts by lazy(LazyThreadSafetyMode.NONE) { materialParts() }
         while (data.hasRemaining()) {
-            mesh.attach(AnimationClip(string(data), data.float, data.int != 0, data.int, data.int, AnimationTracks(data)))
+            val name = string(data)
+            val duration = data.float
+            val flags = data.int
+            val joints = data.int
+            val morphEnd = data.int
+            val tracks = AnimationTracks(data) {
+                if (flags and 2 == 0) null else MaterialCurves(data, parts, ::string)
+            }
+            mesh.attach(AnimationClip(name, duration, flags and 1 != 0, joints, morphEnd, tracks))
         }
     }
 }

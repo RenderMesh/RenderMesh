@@ -77,7 +77,7 @@ internal class EntityGeometry(private val resources: GpuResources) {
                     val binding = { i: Int -> renderer.renderType(i).takeUnless { it.hasBlending() } }
                     EntityDrawPlan.prepare(renderer.parts, data, width, binding) { i, first, count ->
                         val material = renderer.parts[i].material
-                        if (material.alphaMode != AlphaMode.BLEND || material.baseColor.alpha != 0) {
+                        if (material.alphaMode != AlphaMode.BLEND || !material.transparent) {
                             add(Range(renderer.renderType(i), first, count, solidPart(i)))
                         }
                     }
@@ -117,7 +117,7 @@ internal class EntityMesh(
     val hasOrderedParts by lazy(LazyThreadSafetyMode.NONE) {
         renderer.parts.indices.any { i ->
             val material = renderer.parts[i].material
-            !solidPart(i) && (material.alphaMode != AlphaMode.BLEND || material.baseColor.alpha != 0)
+            !solidPart(i) && (material.alphaMode != AlphaMode.BLEND || !material.transparent)
         }
     }
     private val skin by lazy(LazyThreadSafetyMode.NONE) {

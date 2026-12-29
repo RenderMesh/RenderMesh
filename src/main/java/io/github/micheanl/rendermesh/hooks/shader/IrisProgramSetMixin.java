@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 @Pseudo
 @Mixin(targets = "net.irisshaders.iris.shaderpack.programs.ProgramSet", remap = false)
 abstract class IrisProgramSetMixin {
-    @ModifyArgs(method = "readProgramSource", require = 0, at = @At(value = "INVOKE",
+    @ModifyArgs(method = "readProgramSource*", require = 0, at = @At(value = "INVOKE",
             target = "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;<init>("
                     + "Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
                     + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSet;"

@@ -148,7 +148,9 @@ impl Geometry<'_, '_> {
         for (slot, primitive) in primitives.iter().enumerate() {
             let draco = self.doc.compressed(id, slot, primitive)?;
             let attributes = primitive.required("attributes")?;
-            let usage = self.materials.select(self.doc, scene, primitive)?;
+            let usage = self
+                .materials
+                .select(self.doc, scene, primitive, &transform)?;
             let mut names = Vec::new();
             for (name, id) in attributes.as_object().ok_or(Error::Input)? {
                 if !usage.toon || name != "COLOR_0" {

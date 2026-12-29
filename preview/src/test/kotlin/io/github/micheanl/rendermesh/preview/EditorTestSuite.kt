@@ -3,6 +3,7 @@ package io.github.micheanl.rendermesh.preview
 import io.github.micheanl.rendermesh.preview.commands.*
 import io.github.micheanl.rendermesh.preview.library.assetBrowserTest
 import io.github.micheanl.rendermesh.preview.library.modelImportTest
+import io.github.micheanl.rendermesh.preview.material.materialControls
 import io.github.micheanl.rendermesh.preview.scene.*
 import io.github.micheanl.rendermesh.preview.ui.*
 import io.github.micheanl.rendermesh.preview.ui.combine.toolRailChecks
@@ -37,6 +38,7 @@ fun main(args: Array<String>) {
     gizmoReplayChecks()
     editorHistoryTests()
     modelImportTest()
+    materialControls()
     replayChecks()
     replayNavigationTest()
     cameraReplayTest()

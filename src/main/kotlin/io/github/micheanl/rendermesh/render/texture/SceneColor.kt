@@ -6,28 +6,37 @@ import com.mojang.renderpearl.api.commands.CommandEncoder
 import com.mojang.renderpearl.api.textures.GpuTexture
 import com.mojang.renderpearl.api.textures.GpuTextureView
 import io.github.micheanl.rendermesh.render.resource.GpuResources
+import io.github.micheanl.rendermesh.render.pipeline.SceneEncoding
+import io.github.micheanl.rendermesh.render.pipeline.SceneTarget
 import kotlin.math.ceil
 
 internal class SceneColor : AutoCloseable {
     private val resources = GpuResources()
     private var storage: Storage? = null
 
-    fun capture(encoder: CommandEncoder, source: GpuTexture, roughness: Float): GpuTextureView {
+    fun capture(encoder: CommandEncoder, scene: SceneTarget, roughness: Float): GpuTextureView {
+        val source = scene.color.texture()
+        val hdr = scene.encoding != SceneEncoding.SRGB
+        val format = if (hdr) GpuFormat.RGBA16_FLOAT else source.format
         val width = source.getWidth(0)
         val height = source.getHeight(0)
         val levels = 1 + ceil(roughness * (Mipmaps.count(width, height) - 1)).toInt()
         val current = storage
-        val target = if (current == null || current.format != source.format || current.width != width ||
+        val target = if (current == null || current.format != format || current.width != width ||
             current.height != height || current.levels < levels) {
             close()
-            resources.allocate { Storage(width, height, source.format, levels, resources) }.also { storage = it }
+            resources.allocate { Storage(width, height, format, levels, resources) }.also { storage = it }
         } else current
-        encoder.copyTextureToTexture(source, target.texture, 0, 0, 0, 0, 0, width, height)
+        if (hdr) Mipmaps.decode(encoder, scene.color, target.mips[0], scene.encoding)
+        else encoder.copyTextureToTexture(source, target.texture, 0, 0, 0, 0, 0, width, height)
+        fun blur(from: GpuTextureView, to: GpuTextureView) {
+            if (hdr) Mipmaps.linear(encoder, from, to) else Mipmaps.downsample(encoder, from, to)
+        }
         for (level in 1 until levels step 2) {
             val intermediate = target.scratch[level / 2]
-            Mipmaps.downsample(encoder, target.mips[level - 1], intermediate)
+            blur(target.mips[level - 1], intermediate)
             Mipmaps.copy(encoder, intermediate, target.mips[level])
-            if (level + 1 < levels) Mipmaps.downsample(encoder, intermediate, target.mips[level + 1])
+            if (level + 1 < levels) blur(intermediate, target.mips[level + 1])
         }
         return target.view
     }

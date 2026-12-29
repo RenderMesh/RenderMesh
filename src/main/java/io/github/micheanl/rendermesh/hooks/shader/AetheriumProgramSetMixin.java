@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 @Pseudo
 @Mixin(targets = "dev.spacebod.aetherium.shaders.shaderpack.programs.ProgramSet", remap = false)
 abstract class AetheriumProgramSetMixin {
-    @ModifyArgs(method = "readProgramSource", require = 0, at = @At(value = "INVOKE",
+    @ModifyArgs(method = "readProgramSource*", require = 0, at = @At(value = "INVOKE",
             target = "Ldev/spacebod/aetherium/shaders/shaderpack/programs/ProgramSource;<init>("
                     + "Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
                     + "Ldev/spacebod/aetherium/shaders/shaderpack/programs/ProgramSet;"

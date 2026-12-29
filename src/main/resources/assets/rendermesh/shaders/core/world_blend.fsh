@@ -44,7 +44,7 @@ void main() {
     vec3 halo = max(vec3(0.0), light - textureLod(Glow, uv, 0.0).rgb);
     if (any(greaterThan(halo, vec3(0.00001)))) {
         vec3 base = textureLod(WorldFrame, uv, 0.0).rgb;
-        result.rgb += toSrgb(base + halo * Effects.z) - toSrgb(base);
+        result.rgb += encodeScene(base + halo * Effects.z) - encodeScene(base);
     }
 #endif
 }

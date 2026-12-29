@@ -8,11 +8,13 @@ import io.github.micheanl.rendermesh.compat.ShaderLoaders
 import io.github.micheanl.rendermesh.compat.ShaderMaterial
 import io.github.micheanl.rendermesh.render.texture.EmissiveBase
 import io.github.micheanl.rendermesh.render.texture.GpuTextures
+import io.github.micheanl.rendermesh.render.material.mipmapContent
 import io.github.micheanl.rendermesh.render.texture.Mipmaps.Content
 import io.github.micheanl.rendermesh.render.texture.PbrMapBaker
 import io.github.micheanl.rendermesh.render.texture.PbrUvMesh
 import io.github.micheanl.rendermesh.render.texture.TextureUploader
 import io.github.micheanl.rendermesh.render.texture.TranslucentTexture
+import io.github.micheanl.rendermesh.material.AlphaMode
 import io.github.micheanl.rendermesh.material.MToon
 import io.github.micheanl.rendermesh.material.Material
 import io.github.micheanl.rendermesh.material.MetallicRoughness
@@ -30,11 +32,32 @@ import net.minecraft.resources.Identifier
 import net.minecraft.server.packs.resources.ResourceManager
 
 internal val Material.shaderSurface: PbrSurface?
-    get() = when (val source = surface) {
+    get() = if (unlit) null else when (val source = surface) {
         is PbrSurface -> source
         is MToon -> source.shaderSurface
         else -> null
     }
+
+internal data class MaskCoverage(val alpha: Float, val cutoff: Float)
+
+private val Material.maskCoverage get() = if (alphaMode == AlphaMode.MASK) MaskCoverage(alpha, cutoff) else null
+
+internal fun Material.reusesEntityTexture(original: Material, pbr: Boolean): Boolean =
+    this === original || !hasTransmission && !original.hasTransmission && alphaMode == original.alphaMode &&
+        maskCoverage == original.maskCoverage && (!pbr || surface === original.surface && baseColorMap == original.baseColorMap)
+
+internal data class ShaderTextureKey(
+    val base: TextureMap?, val format: PbrFormat?, val normal: TextureMap?, val specular: TextureMap?,
+    val diffuse: TextureMap?, val transmission: TextureMap?, val source: PbrSurface?, val mapped: Material?,
+    val overlay: TextureMap?, val content: Content, val mask: MaskCoverage?,
+)
+
+internal fun Material.shaderKey(source: PbrSurface?, packed: PackedPbr?): ShaderTextureKey {
+    val mapped = takeIf { hasTransmission || source != null && secondaryUv != null }
+    return ShaderTextureKey(baseColorMap, packed?.format ?: source?.shaderFormat, packed?.normal, packed?.specular,
+        packed?.diffuseTransmission, packed?.transmission, source, mapped, emissionMap,
+        if (hasTransmission) Content.COLOR else alphaMode.mipmapContent, maskCoverage)
+}
 
 internal class ModelTexture(base: TextureHandle) : TextureHandle by base, TextureProvider<IntermediaryResources, ModelTexture>, AutoCloseable {
     private val manager = Minecraft.getInstance().textureManager
@@ -67,17 +90,12 @@ internal class ModelTexture(base: TextureHandle) : TextureHandle by base, Textur
 
 internal class ModelTextures(
     private val gpu: GpuTextures, private val resources: GpuResources, private val uvMesh: PbrUvMesh?,
-    private val entityCodes: ShortArray?,
+    private val entityCodes: ShortArray?, private val animated: Boolean,
 ) {
     private class Handle(private val view: GpuTextureView, private val state: GpuSampler) : TextureHandle {
         override fun textureView() = view
         override fun sampler() = state
     }
-
-    private data class Key(
-        val base: TextureMap?, val format: PbrFormat?, val normal: TextureMap?, val specular: TextureMap?,
-        val diffuse: TextureMap?, val transmission: TextureMap?, val source: PbrSurface?, val mapped: Material?,
-    )
 
     private data class Factors(
         val metallic: Float, val roughness: Float, val normal: Float, val occlusion: Float, val format: PbrFormat,
@@ -91,7 +109,9 @@ internal class ModelTextures(
             surface.metallicMap != null || surface.roughnessMap != null || surface.occlusion != null ||
             surface.emission != null || surface.emissive.lengthSquared() != 0f || surface.clearcoat != null ||
             surface.anisotropy != null || surface.sheen != null || surface.iridescence != null ||
-            surface.transmission != null || surface.diffuseTransmission != null || surface.volume != null) return surface
+            surface.transmission != null || surface.diffuseTransmission != null || surface.volume != null ||
+            surface.retroreflection != null || surface.scatter != null || surface.bentNormal != null ||
+            surface.preserveLayers) return surface
         val spec = surface.specular
         if (spec.strengthMap != null || spec.colorMap != null) return surface
         val key = Factors(surface.metallic, surface.roughness, surface.normalScale, surface.occlusionStrength,
@@ -99,8 +119,8 @@ internal class ModelTextures(
         return factors.getOrPut(key) { surface }
     }
 
-    private val entries = HashMap<Key, ModelTexture>()
-    private val assigned = IdentityHashMap<GpuTextureView, Key>()
+    private val entries = HashMap<ShaderTextureKey, ModelTexture>()
+    private val assigned = IdentityHashMap<GpuTextureView, ShaderTextureKey>()
     private val loaders = ShaderLoaders.materialLoaders
 
     private val baked = entityCodes?.let { arrayOfNulls<PbrMapBaker.Maps>(256) }
@@ -113,50 +133,61 @@ internal class ModelTextures(
     }
 
     operator fun get(index: Int, material: Material): ModelTexture {
-        val surface = if (loaders.isEmpty() && !material.hasTransmission) null else material.surface
-        val pbr = surface as? PackedPbr
-        val source = if (surface == null) null else material.shaderSurface
-        val mapped = material.takeIf { it.hasTransmission || source != null && it.secondaryUv != null }
-        val key = Key(material.baseColorMap, pbr?.format ?: source?.shaderFormat, pbr?.normal, pbr?.specular,
-            pbr?.diffuseTransmission, pbr?.transmission, canonical(source), mapped)
+        val supported = loaders.isNotEmpty()
+        val pbr = if (!material.unlit && (supported || material.hasTransmission)) material.surface as? PackedPbr else null
+        val source = if (supported || material.hasTransmission) material.shaderSurface else null
+        val optical = material.surface as? MetallicRoughness
+        if (!supported && !animated && !material.unlit && optical?.preserveLayers == true && optical.transmission != null) {
+            optical.properties?.let { gpu.image(it, Content.LINEAR) }
+            optical.metallicMap?.let { gpu.image(it, Content.LINEAR) }
+            optical.transmission.texture?.let { gpu.image(it, Content.LINEAR) }
+            optical.volume?.thicknessMap?.let { gpu.image(it, Content.LINEAR) }
+        }
+        val key = material.shaderKey(canonical(source), pbr)
         return entries.getOrPut(key) {
-            if (loaders.isEmpty() && material.hasTransmission) {
-                val base = GpuResources().use { temporary ->
-                    val inputs = GpuTextures(temporary)
+            val content = key.content
+            val fallback = if (supported || !material.hasTransmission) null else {
+                GpuResources().use { temporary ->
+                    val inputs = if (animated || optical?.preserveLayers == true) gpu else GpuTextures(temporary)
                     val filter = if (source is MetallicRoughness) PbrMapBaker.transmission(material, source, inputs, temporary, uvMesh)
                         else inputs.view(checkNotNull(key.transmission))
                     TranslucentTexture.bake(material, filter, inputs, resources)
                 }
-                return@getOrPut resources.track(ModelTexture(Handle(base, gpu.sampler(key.base ?: pbr?.primaryMap))))
             }
             val lab = key.format == PbrFormat.LAB_PBR
-            val maps = source?.let { maps(index, material, it) }
+            val maps = if (supported) source?.let { maps(index, material, it) } else null
             val normalType = if (lab) Content.LAB_NORMAL else Content.NORMAL
             val specularType = if (lab) Content.LAB_SPECULAR else Content.LINEAR
             val normal = maps?.normal?.let { Handle(it, gpu.sampler(key.base, normalType)) }
-                ?: key.normal?.let { handle(it, normalType) }
+                ?: key.normal?.takeIf { supported }?.let { handle(it, normalType) }
             val specular = maps?.specular?.let { Handle(it, gpu.sampler(key.base, specularType)) }
-                ?: key.specular?.let { handle(it, specularType) }
+                ?: key.specular?.takeIf { supported }?.let { handle(it, specularType) }
             val diffuse = maps?.diffuseTransmission?.let { Handle(it, gpu.sampler(key.base)) }
-                ?: key.diffuse?.let { handle(it, Content.COLOR) }
+                ?: key.diffuse?.takeIf { supported }?.let { handle(it, Content.COLOR) }
             val transmission = maps?.transmission?.let { Handle(it, gpu.sampler(key.base)) }
-                ?: key.transmission?.let { handle(it, Content.COLOR) }
+                ?: key.transmission?.takeIf { supported }?.let { handle(it, Content.COLOR) }
             val gloss = maps?.specularGlossiness?.let { Handle(it, gpu.sampler(key.base, Content.SRGB)) }
             val emission = maps?.emission?.let { Handle(it, gpu.sampler(key.base, Content.SRGB)) }
-            val base = if (transmission != null) {
-                TranslucentTexture.bake(material, transmission.textureView(), gpu, resources)
-            } else if (emission != null) gpu.view(key.base) else {
-                val view = gpu.view(key.base)
+            val overlay = key.overlay?.let { handle(it, Content.COLOR) }
+            val details = maps?.details?.let { Handle(it, gpu.sampler(key.base)) }
+            val base = fallback ?: if (transmission != null || key.mask != null) {
+                TranslucentTexture.bake(material, transmission?.textureView(), gpu, resources)
+            } else if (emission != null || overlay != null) gpu.view(key.base, content) else {
+                val view = gpu.view(key.base, content)
                 val previous = assigned.putIfAbsent(view, key)
-                if (previous == null || previous.format == null && key.format == null) view
-                    else TextureUploader.duplicate(view, resources)
+                val duplicate = animated && key.format != null ||
+                    previous != null && (previous.format != null || key.format != null)
+                if (duplicate) TextureUploader.duplicate(view, resources) else view
             }
             val original = Handle(base, gpu.sampler(key.base ?: pbr?.primaryMap))
-            val albedo = if (emission == null) original else Handle(EmissiveBase.bake(original, emission, resources), original.sampler())
+            val glow = if (emission == null && overlay == null) null
+                else EmissiveBase.bake(original, emission, overlay, content, resources)
+            val albedo = if (glow == null) original else Handle(glow.base, original.sampler())
             val texture = resources.track(ModelTexture(albedo))
-            if (normal != null || specular != null || diffuse != null || transmission != null || gloss != null || emission != null) {
-                val binding = ShaderMaterial(texture, normal, specular, checkNotNull(key.format), diffuse, transmission, gloss,
-                    emission, original.takeIf { emission != null })
+            if (supported && (maps != null || pbr != null || overlay != null)) {
+                val light = glow?.combined?.let { Handle(it, original.sampler()) } ?: emission
+                val binding = ShaderMaterial(texture, normal, specular, key.format ?: PbrFormat.LAB_PBR, diffuse,
+                    transmission, gloss, light, original.takeIf { light != null }, details)
                 for (loader in loaders) loader.registerMaterial(binding)?.let(resources::track)
             }
             texture

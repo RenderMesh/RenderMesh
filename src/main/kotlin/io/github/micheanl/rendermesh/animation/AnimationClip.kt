@@ -11,18 +11,19 @@ import org.joml.Vector3f
 
 class AnimationClip private constructor(
     val name: String, val duration: Float, val loop: Boolean, val jointCount: Int, val morphCount: Int,
-    private val lastJoint: Int, private val morphEnd: Long, private val steps: Array<Step>,
+    val materialCount: Int, private val lastJoint: Int, private val morphEnd: Long, private val steps: Array<Step>,
 ) {
     internal constructor(
         name: String, duration: Float, loop: Boolean, joints: List<JointChannel>, morphs: List<MorphTrack>,
     ) : this(
         name, duration, loop, joints.size, Math.toIntExact(morphs.sumOf { it.width.toLong() }),
-        joints.maxOfOrNull { it.index } ?: -1, morphs.lastOrNull()?.run { first.toLong() + width } ?: 0L, compile(joints, morphs),
+        0, joints.maxOfOrNull { it.index } ?: -1, morphs.lastOrNull()?.run { first.toLong() + width } ?: 0L, compile(joints, morphs),
     )
 
     internal constructor(
         name: String, duration: Float, loop: Boolean, joints: Int, morphEnd: Int, tracks: AnimationTracks,
-    ) : this(name, duration, loop, tracks.jointCount, tracks.morphCount, joints - 1, morphEnd.toLong(), arrayOf(tracks.step()))
+    ) : this(name, duration, loop, tracks.jointCount, tracks.morphCount, tracks.materials?.count ?: 0,
+        joints - 1, morphEnd.toLong(), arrayOf(tracks.step()))
 
     internal fun validate(jointCount: Int, morphCount: Int) {
         require(lastJoint < jointCount) { "Animation joint out of range: $name" }
@@ -32,6 +33,7 @@ class AnimationClip private constructor(
     internal fun sample(state: ModelState, seconds: Float, repeat: Boolean, work: AnimationSampler) {
         require(seconds.isFinite())
         val time = if (repeat && duration > 0f) seconds.mod(duration) else seconds.coerceIn(0f, duration)
+        if (materialCount == 0) state.materials?.reset()
         for (step in steps) step.sample(state, time, work)
     }
 }
@@ -44,6 +46,7 @@ private fun AnimationTracks.step() = Step { state, time, work ->
     if (hasJoints) checkNotNull(state.pose).sample(this, work.frame, time)
     else sample(work.frame, time)
     if (hasMorphs) applyMorphs(work.frame, checkNotNull(state.morphs))
+    materials?.let { checkNotNull(state.materials).sample(it, work.frame, morphCount) }
 }
 
 private fun compile(joints: List<JointChannel>, morphs: List<MorphTrack>): Array<Step> {

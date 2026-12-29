@@ -6,11 +6,17 @@
 #define COLOR_RATE
 #endif
 
+#if defined(PACK_LINEAR) || defined(PACK_SQUARE) || defined(PACK_GAMMA)
+#define PACK_SCENE
+#endif
 #include <minecraft:dynamictransforms.glsl>
-#ifdef SCENE_COLOR
+#ifdef PBR
 #include <minecraft:projection.glsl>
 #endif
 #include <minecraft:oit.glsl>
+#if defined(LINEAR_UNLIT) || (defined(PACK_SCENE) && !defined(PBR) && !defined(MTOON) && !defined(SCENE_LIGHTS))
+#include <rendermesh:color_space.glsl>
+#endif
 
 #ifdef MATERIAL_LAYERS
 uniform sampler2DArray Sampler0;
@@ -47,14 +53,17 @@ layout(location = 4) flat in vec3 lightColor;
 #ifdef WORLD_BLOCKS
 #include <rendermesh:world_blocks.glsl>
 #endif
+#if defined(IMAGE_BASED_LIGHTING) || defined(SCENE_LIGHTS)
+layout(location = 13) flat in vec4 localLight;
+#define skyExposure localLight.w
+#endif
 #ifdef SCENE_LIGHTS
-layout(location = 13) flat in float skyExposure;
 #include <rendermesh:scene_lights.glsl>
 #if !defined(PBR) && !defined(MTOON)
 #include <rendermesh:color_space.glsl>
 #endif
 #endif
-#if defined(SURFACE_MAPS) || defined(SECONDARY_UV)
+#if defined(SURFACE_MAPS) || defined(SECONDARY_UV) || defined(ANISOTROPY)
 layout(location = 5) in vec4 coordinates;
 #endif
 #ifdef PBR
@@ -66,14 +75,19 @@ layout(location = 5) in vec4 coordinates;
 #endif
 #endif
 layout(location = 0) out vec4 fragColor;
+#include <rendermesh:pack_outputs.glsl>
 #endif
 
 void main() {
+#ifdef PBR
+    vec3 eye = ProjMat[2].w == 0.0 ? transpose(mat3(ModelViewMat))[2]
+        : -relativePosition * inversesqrt(max(1e-30, dot(relativePosition, relativePosition)));
+#endif
 #ifdef MATERIAL_LAYERS
     vec4 texel = texture(Sampler0, vec3(uv, layerFactors.z));
 #elif defined(TEXTURED)
 #ifdef PARALLAX
-    uvShift = parallaxOffset(uv);
+    uvShift = parallaxOffset(uv, eye);
     vec4 texel = texture(Sampler0, uv + uvShift);
 #else
     vec4 texel = texture(Sampler0, uv);
@@ -92,17 +106,17 @@ void main() {
     color.a = 1.0;
 #endif
 #ifdef VERTEX_LIGHT
+#ifdef LINEAR_UNLIT
+    color.rgb = toSrgb(toLinear(texel.rgb) * tint.rgb);
+#else
     if (!gl_FrontFacing) color.rgb = texel.rgb * backColor;
+#endif
 #else
     vec3 n = dot(worldNormal, worldNormal) > 1e-30
         ? (gl_FrontFacing ? worldNormal : -worldNormal)
         : cross(dFdx(relativePosition), dFdy(relativePosition));
     n *= inversesqrt(max(1e-30, dot(n, n)));
 #ifdef PBR
-    vec3 eye = -relativePosition * inversesqrt(max(1e-30, dot(relativePosition, relativePosition)));
-#ifdef SCENE_COLOR
-    if (ProjMat[2].w == 0.0) eye = transpose(mat3(ModelViewMat))[2];
-#endif
     color.rgb = shadePbr(texel.rgb, n, eye);
 #if defined(TRANSMISSION) && !defined(SCENE_COLOR)
     float peak = max(max(color.r, color.g), color.b);
@@ -137,6 +151,10 @@ void main() {
 #ifdef OIT_ACCUMULATE
     color = sampleColorForAccumulation(color);
 #endif
+#ifdef PACK_SCENE
+    color.rgb = encodeScene(toLinear(color.rgb));
+#endif
     fragColor = color;
+    writePackOutputs(color.a);
 #endif
 }

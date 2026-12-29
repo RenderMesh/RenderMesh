@@ -41,7 +41,7 @@ internal class SkyPlan : AutoCloseable {
     fun begin(): ByteBuffer = frame.clear()
 
     fun prepare() {
-        check(frame.position() == 184)
+        check(frame.position() == 188)
         prepare.invoke(source, NULL, history, scene)
     }
 

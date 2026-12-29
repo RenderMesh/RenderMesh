@@ -16,7 +16,7 @@ vec2 hammersley(uint i) {
     reverse = ((reverse & 0x33333333u) << 2u) | ((reverse & 0xCCCCCCCCu) >> 2u);
     reverse = ((reverse & 0x0F0F0F0Fu) << 4u) | ((reverse & 0xF0F0F0F0u) >> 4u);
     reverse = ((reverse & 0x00FF00FFu) << 8u) | ((reverse & 0xFF00FF00u) >> 8u);
-    return vec2((float(i) + 0.5) / float(SAMPLES), float(reverse) * (1.0 / 4294967296.0));
+    return vec2((float(i) + 0.5) / float(SAMPLES), float(reverse) * (1.0 / 4294967296.0) + 0.5 / float(SAMPLES));
 }
 
 vec3 hemisphere(vec2 xi, float alpha2) {
@@ -50,34 +50,51 @@ uniform sampler2D Sampler0;
 
 void main() {
     vec2 uv = gl_FragCoord.xy * inverseSize;
+#ifdef CHARLIE
+    float band = floor(uv.y * 4.0);
+    float width = max(0.045, band / 3.0);
+    float power = 1.0 + 0.5 / (width * width);
+    uv.y = fract(uv.y * 4.0);
+#endif
     float theta = uv.y * ENV_PI;
     float phi = (uv.x - 0.5) * (2.0 * ENV_PI);
     vec3 n = vec3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
     vec3 t = vec3(-sin(phi), 0.0, cos(phi));
     mat3 basis = mat3(t, cross(n, t), n);
-#ifndef IRRADIANCE
+#if !defined(IRRADIANCE) && !defined(CHARLIE)
     if (roughness == 0.0) {
-        result = clamp(textureLod(Sampler0, uv, 0.0), 0.0, 65504.0);
+        vec2 footprint = inverseSize * vec2(textureSize(Sampler0, 0));
+        float lod = log2(max(1.0, max(footprint.x, footprint.y)));
+        result = clamp(textureLod(Sampler0, uv, lod), 0.0, 65504.0);
         return;
     }
     float alpha2 = roughness * roughness * roughness * roughness;
 #endif
     vec4 sum = vec4(0.0);
     for (uint i = 0u; i < uint(SAMPLES); ++i) {
-#ifdef IRRADIANCE
+#ifdef CHARLIE
+        vec2 samplePoint = hammersley(i);
+        float angle = samplePoint.y * (2.0 * ENV_PI);
+        float radius = pow(samplePoint.x, 1.0 / power);
+        float weight = 1.0 - radius;
+        vec3 sampleDir = vec3(vec2(cos(angle), sin(angle)) * sqrt(1.0 - weight * weight), weight);
+        float pdf = power * samplePoint.x / (2.0 * ENV_PI * radius);
+#elif defined(IRRADIANCE)
         vec3 sampleDir = hemisphere(hammersley(i), 1.0);
         float weight = 1.0;
         float pdf = sampleDir.z / ENV_PI;
 #else
-        vec3 h = hemisphere(hammersley(i), alpha2);
+        vec2 point = hammersley(i);
+        point.y /= 1.0 + alpha2;
+        vec3 h = hemisphere(point, alpha2);
         vec3 sampleDir = 2.0 * h.z * h - vec3(0.0, 0.0, 1.0);
         float weight = sampleDir.z;
-        if (weight <= 0.0) continue;
         float divisor = h.z * h.z * (alpha2 - 1.0) + 1.0;
-        float pdf = alpha2 / (4.0 * ENV_PI * divisor * divisor);
+        float pdf = (1.0 + alpha2) * alpha2 / (4.0 * ENV_PI * divisor * divisor);
 #endif
         vec3 dir = basis * sampleDir;
-        float solidAngle = texelAngle * max(length(dir.xz), 0.001);
+        float longitudinalScale = max(length(dir.xz), 0.5);
+        float solidAngle = texelAngle * longitudinalScale;
         float lod = max(-0.5 * log2(float(SAMPLES) * pdf * solidAngle), 0.0);
         sum += vec4(textureLod(Sampler0, environmentUv(dir), lod).rgb, 1.0) * weight;
     }

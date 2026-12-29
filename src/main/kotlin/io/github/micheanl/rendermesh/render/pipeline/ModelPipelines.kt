@@ -4,7 +4,9 @@ import com.mojang.blaze3d.pipeline.RenderPipeline
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.renderpearl.api.GpuFormat
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout
+import com.mojang.renderpearl.api.pipeline.BlendFactor
 import com.mojang.renderpearl.api.pipeline.BlendFunction
+import com.mojang.renderpearl.api.pipeline.BlendOp
 import com.mojang.renderpearl.api.pipeline.ColorTargetState
 import com.mojang.renderpearl.api.pipeline.CompareOp
 import com.mojang.renderpearl.api.pipeline.DepthStencilState
@@ -15,6 +17,7 @@ import io.github.micheanl.rendermesh.render.animation.GpuMorphs
 import io.github.micheanl.rendermesh.render.animation.GpuPoseCache
 import io.github.micheanl.rendermesh.render.animation.SkinWeightLayout
 import io.github.micheanl.rendermesh.render.backend.vulkan.MeshShaderCompiler
+import io.github.micheanl.rendermesh.render.draw.DepthMode
 import io.github.micheanl.rendermesh.render.geometry.CompactVertexFormat
 import io.github.micheanl.rendermesh.render.geometry.meshlet.IndexedMeshlets
 import io.github.micheanl.rendermesh.render.geometry.meshlet.SequentialMeshlets
@@ -46,11 +49,23 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
     }
 
     val layered by lazy(LazyThreadSafetyMode.NONE) { ModelPipelines[key.copy(layered = true)] }
+    private var encoded: ModelPipelines? = null
+
+    fun output(target: SceneTarget?): ModelPipelines {
+        if (target == null || target.encoding == SceneEncoding.SRGB) return this
+        return encoded?.takeIf { it.key.encoding == target.encoding && it.key.attachments == target.attachments }
+            ?: ModelPipelines[key.copy(encoding = target.encoding, attachments = target.attachments)].also { encoded = it }
+    }
+
     val withoutFog by lazy(LazyThreadSafetyMode.NONE) { ModelPipelines[key.copy(fog = false)] }
-    val withBackground by lazy(LazyThreadSafetyMode.NONE) { ModelPipelines[key.copy(background = true)] }
+    private val refraction by lazy(LazyThreadSafetyMode.NONE) {
+        Refraction.entries.associateWith { ModelPipelines[key.copy(background = it)] }
+    }
+    fun withBackground(layer: Refraction) = refraction.getValue(layer)
     val withEnvironment by lazy(LazyThreadSafetyMode.NONE) {
         if (key.shading == Shading.PBR) ModelPipelines[key.copy(environment = true)] else this
     }
+    val sheen get() = key.sheen
     val environment get() = key.environment
     val withReflections by lazy(LazyThreadSafetyMode.NONE) {
         if (key.environment) ModelPipelines[key.copy(reflections = true)] else this
@@ -89,14 +104,29 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
             additionalWeights = key.additionalWeights, spherical = key.spherical,
             morphAttributes = key.morphAttributes, morphing = key.morphing?.let { if (it.active) Morphing.ACTIVE else Morphing.ALL },
             pose = key.pose?.let { PoseLayout.POSITIONS }, dynamic = key.dynamic, compact = key.compact,
-            textured = key.textured, masked = key.masked)
+            textured = key.textured, masked = key.masked, topology = key.topology)
         ModelPipelines[stripped]
     }
 
-    fun depth(instanced: Boolean, capture: Boolean, emitter: Boolean, secondary: Boolean): RenderPipeline {
-        val shaders = if (instanced) depthVariant.instances else depthVariant.single
+    private val culledDepthVariant by lazy(LazyThreadSafetyMode.NONE) {
+        ModelPipelines[depthVariant.key.copy(cull = true)]
+    }
+
+    fun depth(
+        mode: DepthMode, instanced: Boolean, blended: Boolean, emitter: Boolean, secondary: Boolean,
+        peel: Boolean, extended: Boolean,
+    ): RenderPipeline {
+        val variant = when {
+            mode == DepthMode.FILTER -> this
+            mode.cull(key.cull) -> culledDepthVariant
+            else -> depthVariant
+        }
+        val shaders = if (instanced) variant.instances else variant.single
         return when {
-            !capture -> shaders.depth
+            mode == DepthMode.FILTER -> if (blended) shaders.blendedFilter else shaders.filter
+            instanced && extended -> shaders.extended
+            peel -> shaders.peel
+            mode != DepthMode.EMISSION -> shaders.depth
             !emitter -> shaders.occluder
             secondary -> shaders.secondaryEmitter
             else -> shaders.emitter
@@ -172,6 +202,12 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
     private val instances by lazy(LazyThreadSafetyMode.NONE) { DepthPipelines(true) }
 
     private inner class DepthPipelines(instanced: Boolean) {
+        val filter by lazy(LazyThreadSafetyMode.NONE) { depthPipeline(instanced, false, false, key.secondary, filter = true) }
+        val blendedFilter by lazy(LazyThreadSafetyMode.NONE) {
+            depthPipeline(instanced, false, false, key.secondary, filter = true, blend = true)
+        }
+        val extended by lazy(LazyThreadSafetyMode.NONE) { depthPipeline(instanced, false, false, false, extended = true) }
+        val peel by lazy(LazyThreadSafetyMode.NONE) { depthPipeline(instanced, false, false, false, peel = true) }
         val depth by lazy(LazyThreadSafetyMode.NONE) { depthPipeline(instanced, false, false, false) }
         val occluder by lazy(LazyThreadSafetyMode.NONE) { depthPipeline(instanced, true, false, false) }
         val emitter by lazy(LazyThreadSafetyMode.NONE) { depthPipeline(instanced, true, true, false) }
@@ -188,12 +224,48 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
         if (key.topology == Topology.POINTS) withShaderDefine("POINT_PRIMITIVE")
     }
 
-    private fun depthPipeline(instanced: Boolean, capture: Boolean, emitter: Boolean, secondary: Boolean): RenderPipeline {
-        val coordinates = key.masked || emitter
+    private fun StringBuilder.appendOptics() {
+        if (key.specularGlossiness) append("specular_glossiness/")
+        if (key.clearcoat) append("coat/")
+        if (key.anisotropy) append("anisotropic/")
+        if (key.sheen) append("sheen/")
+        if (key.iridescence) append("iridescence/")
+        if (key.retroreflection) append("retroreflection/")
+        if (key.scatter) append("scatter/")
+        if (key.diffuseTransmission) append("diffuse_transmission/")
+        if (key.optics != Optics.NONE) append("optics/").append(key.optics.name.lowercase()).append('/')
+    }
+
+    private fun RenderPipeline.Builder.opticalInputs() {
+        if (key.specularGlossiness) withShaderDefine("SPECULAR_GLOSSINESS")
+        if (key.clearcoat) withShaderDefine("CLEARCOAT")
+        if (key.anisotropy) withShaderDefine("ANISOTROPY")
+        if (key.sheen) withShaderDefine("SHEEN")
+        if (key.iridescence) withShaderDefine("IRIDESCENCE")
+        if (key.retroreflection) withShaderDefine("RETROREFLECTION")
+        if (key.scatter) withShaderDefine("SCATTER")
+        if (key.diffuseTransmission) withShaderDefine("DIFFUSE_TRANSMISSION")
+        key.optics.define(this)
+        key.packing?.let { withShaderDefine(it.name) }
+    }
+
+    private fun depthPipeline(
+        instanced: Boolean, capture: Boolean, emitter: Boolean, secondary: Boolean,
+        filter: Boolean = false, blend: Boolean = false, peel: Boolean = false, extended: Boolean = filter,
+    ): RenderPipeline {
+        val coordinates = key.masked || emitter || filter
         val path = buildString {
             append("model/depth/")
-            if (instanced) append("instanced/")
+            if (key.cull) append("cull/")
+            if (instanced) append(if (extended) "instanced_optics/" else "instanced/")
             if (capture) append("capture/")
+            if (peel) append("peel/")
+            if (filter) {
+                append(if (blend) "blended_filter/" else "filter/")
+                appendOptics()
+                key.packing?.let { append(it.name.lowercase()).append('/') }
+                for (slot in key.slots) append(slot.name.lowercase()).append("_map/")
+            }
             if (emitter) append("emitter/")
             if (secondary) append("secondary/")
             appendAnimation()
@@ -208,17 +280,21 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
             withFragmentShader(ShaderAssets.id("core/shadow"))
             primitives()
             withVertexBinding(0, if (key.compact) CompactVertexFormat.format else DefaultVertexFormat.POSITION_TEX_COLOR_NORMAL)
-            withCull(false)
-            withDepthStencilState(DepthStencilState(CompareOp.LESS_THAN, true))
+            withCull(key.cull)
+            withDepthStencilState(DepthStencilState(CompareOp.LESS_THAN, !filter))
+            val constants = (if (instanced) 0 else 64) + (if (coordinates) 32 else 0) +
+                (if (!filter) 0 else if (instanced) 16 else 32)
+            if (constants > 0) withPushConstantSize(constants)
             if (instanced) {
-                withVertexBinding(1, ModelLayouts.clips)
+                withVertexBinding(1, if (extended) ModelLayouts.filteredClips else ModelLayouts.clips)
                 withShaderDefine("INSTANCED")
-                if (coordinates) withPushConstantSize(32)
-            } else {
-                withPushConstantSize(if (coordinates) 96 else 64)
             }
             if (key.compact) withShaderDefine("POSITION_NORMAL")
             if (key.masked) withShaderDefine("MASKED")
+            if (peel) {
+                withShaderDefine("PEEL_DEPTH")
+                withBindGroupLayout(ModelLayouts.layerDepth)
+            }
             if (capture) {
                 withShaderDefine("CAPTURE_EMISSION")
                 withColorTargetState(ColorTargetState.DEFAULT)
@@ -226,10 +302,22 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
             if (emitter) {
                 withShaderDefine("EMITTER")
                 withBindGroupLayout(ModelLayouts.emitter)
-                if (secondary) {
-                    withShaderDefine("SECONDARY_UV")
-                    withBindGroupLayout(ModelLayouts.secondary)
-                }
+            }
+            if (secondary) {
+                withShaderDefine("SECONDARY_UV")
+                withBindGroupLayout(ModelLayouts.secondary)
+            }
+            if (filter) {
+                withShaderDefine("FILTER_SHADOW")
+                if (blend) withShaderDefine("BLENDED_SHADOW")
+                opticalInputs()
+                withBindGroupLayout(surface)
+                if (key.slots.isNotEmpty()) withShaderDefine("SURFACE_MAPS", key.slots.size)
+                for ([index, slot] in key.slots.withIndex()) withShaderDefine(slot.name + "_MAP", index)
+                withColorTargetState(ColorTargetState(BlendFunction(
+                    BlendFactor.DST_COLOR, BlendFactor.ZERO, BlendOp.ADD,
+                    BlendFactor.ONE, BlendFactor.ONE, BlendOp.MAX,
+                )))
             }
             if (coordinates && key.textured) {
                 withShaderDefine("TEXTURED")
@@ -285,6 +373,7 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
             val uniformAlpha = !shaded && key.uniformAlpha
             val path = buildString {
                 append(if (mesh) "model/mesh/" else "model/")
+                if (key.encoding != SceneEncoding.SRGB) append(key.encoding.name.lowercase()).append('/').append(key.attachments.name.lowercase()).append('/')
                 if (!key.fog) append("clear/")
                 if (key.layered) append("layered/")
                 if (key.compact) append("compact/")
@@ -299,14 +388,8 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
                 if (key.masked) append("mask/")
                 if (key.secondary) append("secondary/")
                 if (key.tangents) append("tangent/")
-                if (shaded && key.specularGlossiness) append("specular_glossiness/")
-                if (shaded && key.clearcoat) append("coat/")
-                if (shaded && key.anisotropy) append("anisotropic/")
-                if (shaded && key.sheen) append("sheen/")
-                if (shaded && key.iridescence) append("iridescence/")
-                if (shaded && key.diffuseTransmission) append("diffuse_transmission/")
-                if (shaded && key.optics != Optics.NONE) append("optics/").append(key.optics.name.lowercase()).append('/')
-                if (shaded && key.background) append("background/")
+                if (shaded) appendOptics()
+                if (shaded && key.background != null) append("background/").append(key.background.name.lowercase()).append('/')
                 if (shaded && key.environment) append("environment/")
                 if (shaded && key.reflections) append("reflections/")
                 if (shaded && key.worldBlocks) append("blocks/")
@@ -321,6 +404,7 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
             withLocation(ShaderAssets.id(path))
             withVertexShader(if (mesh) meshShader else shader)
             withFragmentShader(shader)
+            if (key.encoding != SceneEncoding.SRGB) key.encoding.configure(this)
             primitives()
             withCull(key.cull)
             if (key.compact) withShaderDefine("POSITION_NORMAL")
@@ -391,12 +475,14 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
                     withShaderDefine("SURFACE_MAPS", key.slots.size)
                 }
                 when (key.shading) {
+                    Shading.LINEAR_UNLIT -> withShaderDefine("VERTEX_LIGHT").withShaderDefine("LINEAR_UNLIT")
                     Shading.VERTEX -> withShaderDefine("VERTEX_LIGHT")
                     Shading.PBR -> {
                         withBindGroupLayout(surface)
                         withShaderDefine("PBR")
                         if (key.environment) {
                             withBindGroupLayout(ModelLayouts.environment)
+                            if (key.sheen) withBindGroupLayout(ModelLayouts.cloth)
                             withShaderDefine("IMAGE_BASED_LIGHTING")
                         }
                         if (key.reflections) {
@@ -408,18 +494,16 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
                             withBindGroupLayout(ModelLayouts.blockAtlas)
                             withShaderDefine("WORLD_BLOCKS")
                         }
-                        if (key.specularGlossiness) withShaderDefine("SPECULAR_GLOSSINESS")
-                        if (key.clearcoat) withShaderDefine("CLEARCOAT")
-                        if (key.anisotropy) withShaderDefine("ANISOTROPY")
-                        if (key.sheen) withShaderDefine("SHEEN")
-                        if (key.iridescence) withShaderDefine("IRIDESCENCE")
-                        if (key.diffuseTransmission) withShaderDefine("DIFFUSE_TRANSMISSION")
-                        key.optics.define(this)
-                        if (key.background) {
+                        opticalInputs()
+                        key.background?.let { layer ->
                             withBindGroupLayout(ModelLayouts.sceneColor)
                             withShaderDefine("SCENE_COLOR")
+                            if (layer != Refraction.SINGLE) {
+                                withBindGroupLayout(ModelLayouts.layerDepth)
+                                withShaderDefine("REFRACTION_" + layer.name)
+                                if (layer == Refraction.MIDDLE) withBindGroupLayout(ModelLayouts.closerDepth)
+                            }
                         }
-                        key.packing?.let { withShaderDefine(it.name) }
                         if (key.parallax) withShaderDefine("PARALLAX")
                     }
                     Shading.MTOON -> {
@@ -436,6 +520,7 @@ internal class ModelPipelines private constructor(private val key: PipelineKey) 
                 withBindGroupLayout(BindGroupLayouts.PROJECTION)
                 withColorTargetState(if (blend) ColorTargetState(BlendFunction.TRANSLUCENT) else ColorTargetState.DEFAULT)
                 withDepthStencilState(DepthStencilState(DepthStencilState.DEFAULT.depthTest(), !blend))
+                key.attachments.define(this)
                 if (blendCoverage) withShaderDefine("TRANSLUCENT")
             }
         }.build().also { if (mesh) MeshShaderCompiler.register(it) }

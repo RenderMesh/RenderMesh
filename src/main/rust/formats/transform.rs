@@ -32,6 +32,15 @@ impl Transform {
             },
         }
     }
+    pub fn mesh_from_model(&self) -> [f32; 9] {
+        let inverse = Mat3::from_cols_array_2d(&self.normals).transpose();
+        if inverse.is_finite() {
+            inverse.to_cols_array()
+        } else {
+            [0.; 9]
+        }
+    }
+
     fn axis(&self, i: usize) -> Vec3 {
         Vec3::from_slice(&self.columns[i])
     }

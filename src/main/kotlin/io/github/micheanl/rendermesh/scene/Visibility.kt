@@ -27,7 +27,7 @@ internal fun InstancePlan.collect(
         val margin = model.mesh.visibilityMargin()
         batch(
             model.mesh.bounds, margin, sorted,
-            !entities && model.draws.emits, !entities && model.draws.ranges(false, false, false).isNotEmpty(),
+            !entities && model.draws.emits, !entities && model.draws.castsShadow,
             if (entities && model.entities?.canSharePoseMesh == true) group else 0,
             if (entities) model.mesh.skin?.currentBounds else null,
         )

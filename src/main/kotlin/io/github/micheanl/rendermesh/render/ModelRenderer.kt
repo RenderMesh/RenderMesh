@@ -8,6 +8,7 @@ import io.github.micheanl.rendermesh.Model
 import io.github.micheanl.rendermesh.ModelDisplay
 import io.github.micheanl.rendermesh.ModelState
 import io.github.micheanl.rendermesh.render.geometry.GpuMesh
+import io.github.micheanl.rendermesh.render.material.MaterialFrames
 import io.github.micheanl.rendermesh.render.resource.GpuResources
 import io.github.micheanl.rendermesh.compat.ShaderLoaders
 import io.github.micheanl.rendermesh.render.texture.GpuTextures
@@ -17,6 +18,7 @@ import io.github.micheanl.rendermesh.geometry.Topology
 import io.github.micheanl.rendermesh.geometry.PosedMesh
 import io.github.micheanl.rendermesh.geometry.indexNames
 import io.github.micheanl.rendermesh.material.AlphaMode
+import io.github.micheanl.rendermesh.material.entityColor
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector
 import net.minecraft.client.renderer.SubmitNodeCollector.CustomGeometryRenderer
 import net.minecraft.client.renderer.rendertype.RenderType
@@ -32,18 +34,23 @@ class ModelRenderer private constructor(
     internal val model: Model,
     val state: ModelState,
     private val resources: GpuResources,
-    images: Array<Identifier>,
+    images: Array<Identifier>, textures: GpuTextures, shared: GpuMesh? = null,
 ) : AutoCloseable {
     val geometry = resources.track(PosedMesh(model, state))
-    val parts = model.parts
+    val parts = state.materials?.parts ?: model.parts
     val namedParts by lazy(LazyThreadSafetyMode.NONE) { parts.indexNames() }
     private val transforms = model.display
-    private val layers: Array<Layer>
-
-    init {
-        val vertices = ModelVertices(geometry)
-        layers = Array(parts.size) { i -> Layer(vertices, parts[i], images[i]) }
+    private val vertices = ModelVertices(geometry)
+    private val initial = Array(parts.size) { i -> Layer(vertices, model.parts[i], images[i]) }
+    private val frames = state.materials?.let { animation ->
+        resources.track(MaterialFrames(animation, initial, RenderSystem::queueFencedTask) { sampled, owner ->
+            val ids = ModelRenderer.images(model, textures, owner, shared, parts = sampled, initial = images)
+            Array(sampled.size) { i ->
+                if (sampled[i] === model.parts[i]) initial[i] else Layer(vertices, sampled[i], ids[i])
+            }
+        })
     }
+    private val layers get() = frames?.current() ?: initial
 
     fun texture(part: Int): Identifier = layers[part].texture
 
@@ -89,7 +96,8 @@ class ModelRenderer private constructor(
         if (tint ushr 24 == 0) return
         val selection = namedParts.getValue(name)
         geometry.prepare()
-        for (i in selection.indices) layers[selection[i]].submit(collector, poses, light, overlay, tint)
+        val current = layers
+        for (i in selection.indices) current[selection[i]].submit(collector, poses, light, overlay, tint)
     }
 
     @JvmOverloads
@@ -122,9 +130,7 @@ class ModelRenderer private constructor(
         private val primitive = part.topology
         private val material = part.material
         private val data = vertices.range(part)
-        private val color = if (material.hasTransmission && material.alphaMode != AlphaMode.BLEND) {
-            material.baseColor.withAlpha(255).argb
-        } else material.baseColor.argb
+        private val color = if (data.linearVertices) -1 else material.entityColor().argb
         private val blended = material.alphaMode == AlphaMode.BLEND || material.hasTransmission
         val type: RenderType = when {
             primitive == Topology.POINTS -> RenderTypes.debugPoint()
@@ -154,7 +160,7 @@ class ModelRenderer private constructor(
             collector: OrderedSubmitNodeCollector, poses: PoseStack, light: Int, overlay: Int, tint: Int,
             renderType: RenderType = typeFor(tint),
         ) {
-            if (tint ushr 24 == 0 || color ushr 24 == 0 && material.alphaMode == AlphaMode.BLEND) return
+            if (tint ushr 24 == 0 || material.transparent && material.alphaMode == AlphaMode.BLEND) return
             val renderer = if (tint == -1 && overlay == OverlayTexture.NO_OVERLAY && light == LightCoordsUtil.FULL_BRIGHT &&
                 renderType === type) fullBright else CustomGeometryRenderer { pose, output ->
                 draw(pose, output, light, overlay, tint, renderType.primitiveTopology())
@@ -177,16 +183,20 @@ class ModelRenderer private constructor(
 
         internal fun images(
             model: Model, textures: GpuTextures, resources: GpuResources, shared: GpuMesh? = null, entityCodes: ShortArray? = null,
+            parts: List<MeshPart> = model.parts, initial: Array<Identifier>? = null,
         ): Array<Identifier> = GpuResources().use { temporary ->
-            val parts = model.parts
             val pbr = ShaderLoaders.materialLoaders.isNotEmpty()
             val secondary = parts.any {
                 val material = it.material
                 material.secondaryUv != null && (material.hasTransmission || pbr && material.shaderSurface != null)
             }
-            val uvMesh = if (secondary) PbrUvMesh(model, shared, temporary) else null
-            val images = ModelTextures(textures, resources, uvMesh, entityCodes)
-            Array(parts.size) { images[it, parts[it].material].id }
+            val uvMesh = if (secondary) PbrUvMesh(model, shared, temporary, parts) else null
+            val images = ModelTextures(textures, resources, uvMesh, entityCodes, initial != null)
+            Array(parts.size) { i ->
+                val material = parts[i].material
+                val original = model.parts[i].material
+                if (initial != null && material.reusesEntityTexture(original, pbr)) initial[i] else images[i, material].id
+            }
         }
 
         @JvmStatic
@@ -195,12 +205,15 @@ class ModelRenderer private constructor(
             require(model.isRenderable) { "This model contains no drawable geometry" }
             RenderSystem.assertOnRenderThread()
             val resources = GpuResources()
-            return resources.allocate { ModelRenderer(model, state, resources, images(model, GpuTextures(resources), resources)) }
+            val textures = GpuTextures(resources)
+            return resources.allocate { ModelRenderer(model, state, resources, images(model, textures, resources), textures) }
         }
 
-        internal fun shared(model: Model, state: ModelState, mesh: GpuMesh, images: Array<Identifier>): ModelRenderer {
+        internal fun shared(
+            model: Model, state: ModelState, mesh: GpuMesh, images: Array<Identifier>, textures: GpuTextures,
+        ): ModelRenderer {
             val resources = mesh.resources.track(GpuResources())
-            return ModelRenderer(model, state, resources, images)
+            return ModelRenderer(model, state, resources, images, textures, mesh)
         }
     }
 }

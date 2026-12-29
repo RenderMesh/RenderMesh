@@ -57,7 +57,8 @@ struct Atmosphere {
     dimensions: [u32; 2],
     emission: f32,
     bloom: f32,
-    reserved: [u32; 2],
+    sun_path: f32,
+    reserved: u32,
 }
 
 #[repr(C)]
@@ -99,7 +100,8 @@ impl Atmosphere {
         }
         let grid = f64::from(self.shadow_radius) * 0.25;
         let origin = (DVec3::from_array(self.eye) / grid + DVec3::splat(0.5)).floor() * grid;
-        let elevation = self.sun_angle.cos().max(0.0);
+        let (tilt, vertical) = self.sun_path.sin_cos();
+        let elevation = (self.sun_angle.cos() * vertical).max(0.0);
         let warm = (1.0 - 2.5 * elevation).max(0.0);
         let tint = Vec4::from_array(self.tint);
         let blend = tint.w.clamp(0.0, 1.0);
@@ -115,10 +117,10 @@ impl Atmosphere {
         ];
         for (i, (angle, radius, energy, color)) in bodies.into_iter().enumerate() {
             let (sine, cosine) = angle.sin_cos();
-            let fraction = (0.5 + 0.5 * cosine / radius).clamp(0.0, 1.0);
+            let fraction = (0.5 + 0.5 * cosine * vertical / radius).clamp(0.0, 1.0);
             let visible = fraction * fraction * (3.0 - 2.0 * fraction);
             let intensity = energy * self.rain * self.rain * visible;
-            let axis = Vec3::new(sine, -cosine, 0.0);
+            let axis = Vec3::new(sine, -cosine * vertical, cosine * tilt);
             result.radiance[2 + i] = (-axis).extend(intensity).to_array();
             if intensity > 0.0 {
                 result.lights[result.count as usize] = Light::celestial(
@@ -141,11 +143,14 @@ impl Atmosphere {
             let weather = 1.0 - 0.5 * self.thunder;
             let rg = (0.5 + 0.5 * self.rain) * weather;
             let blue = (0.6 + 0.4 * self.rain) * weather;
-            let sky = Vec3::from_array(self.sky) * Vec3::new(rg, rg, blue);
+            let transmission = Vec3::new(rg, rg, blue);
+            let sky = Vec3::from_array(self.sky) * transmission;
             pixels[0] = sky.extend(1.0).to_array();
             let distance = ((self.fog_range / 16.0).min(self.distance) / 32.0).clamp(0.0, 1.0);
             let weight = 1.0 - (0.25 + 0.75 * distance).sqrt().sqrt();
-            pixels[1] = Vec3::from_array(self.horizon).extend(weight).to_array();
+            pixels[1] = (Vec3::from_array(self.horizon) * transmission)
+                .extend(weight)
+                .to_array();
         } else {
             let fog = Vec3::from_array(self.fog).extend(0.0).to_array();
             pixels[0] = fog;
@@ -182,12 +187,11 @@ impl Atmosphere {
         if cached == current {
             return true;
         }
-        if self.ticks != history.ticks
-            || self.eye != history.eye
-            || cached[7] != current[7]
+        let cloud_delta = Vec4::from_array(cached[6]) - Vec4::from_array(current[6]);
+        if cached[7] != current[7]
             || cached[5] != current[5]
-            || cached[6][1..] != current[6][1..]
-            || (cached[6][0] - current[6][0]).abs() > CLOUD_CELL / 512.0
+            || cloud_delta.w != 0.0
+            || cloud_delta.truncate().length_squared() > (CLOUD_CELL / 128.0).powi(2)
             || cached[2][0].signum() != current[2][0].signum()
         {
             return false;
@@ -196,7 +200,7 @@ impl Atmosphere {
         let tolerance = 1.0 / 4096.0;
         for i in [2, 3] {
             let delta = Vec4::from_array(cached[i]) - Vec4::from_array(current[i]);
-            if delta.truncate().length_squared() > (angular_step / 32.0).powi(2)
+            if delta.truncate().length_squared() > (angular_step * 0.25).powi(2)
                 || delta.w.abs() > tolerance
             {
                 return false;
@@ -282,6 +286,7 @@ pub fn prepare(input: &[u8], _: &[u8], memory: &mut [u8], output: &mut [u8]) -> 
         || frame.levels == 0
         || frame.cloud_size.contains(&0)
         || frame.dimensions.contains(&0)
+        || !frame.sun_path.is_finite()
         || !DVec3::from_array(frame.eye).is_finite()
         || !(frame.shadow_radius > 0.0 && frame.shadow_radius.is_finite())
     {
@@ -294,7 +299,12 @@ pub fn prepare(input: &[u8], _: &[u8], memory: &mut [u8], output: &mut [u8]) -> 
         frame.sky(&mut sky.radiance);
         sky.settings = [
             [1.0, 0.0, frame.indirect, (frame.levels - 1) as f32],
-            [0.0, 1.0, 0.0, 0.0],
+            [
+                0.0,
+                if frame.enabled(OVERWORLD) { 1.0 } else { 0.0 },
+                0.0,
+                0.0,
+            ],
         ];
         if sky.valid != 0
             && sky.phase == frame.phase
@@ -316,3 +326,124 @@ pub fn prepare(input: &[u8], _: &[u8], memory: &mut [u8], output: &mut [u8]) -> 
 const _: () = assert!(size_of::<Atmosphere>() == 192);
 const _: () = assert!(size_of::<History>() == 112);
 const _: () = assert!(size_of::<Sky>() == 400);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn daylight() -> Atmosphere {
+        Atmosphere {
+            eye: [0.0, 64.0, 0.0],
+            sky: [0.5, 0.6, 0.8],
+            horizon: [0.6, 0.7, 0.9],
+            fog_range: 128.0,
+            distance: 16.0,
+            cloud_height: 180.0,
+            cloud_range: 16.0,
+            clouds: u32::MAX,
+            cloud_size: [256; 2],
+            dimensions: [1024, 512],
+            flags: OVERWORLD | CLOUDS | VISIBLE,
+            rain: 1.0,
+            sunlight: 1.0,
+            moonlight: 1.0,
+            shadow_radius: 16.0,
+            phases: 8,
+            levels: 8,
+            sun_angle: 0.1,
+            moon_angle: 0.1 + std::f32::consts::PI,
+            ..Atmosphere::zeroed()
+        }
+    }
+
+    fn run(frame: &Atmosphere, history: &mut History, sky: &mut Sky) -> bool {
+        prepare(
+            bytemuck::bytes_of(frame),
+            &[],
+            bytemuck::bytes_of_mut(history),
+            bytemuck::bytes_of_mut(sky),
+        )
+        .unwrap();
+        sky.flags & UPDATE_SKY != 0
+    }
+
+    #[test]
+    fn sky_and_direct_light_follow_pack_sun_path() {
+        let mut frame = daylight();
+        let mut history = History::zeroed();
+        let mut sky = Sky::zeroed();
+        for tilt in [-40.0_f32, 0.0, 23.0, 50.0] {
+            frame.sun_path = tilt.to_radians();
+            for hour in 0..24 {
+                frame.sun_angle = std::f32::consts::TAU * (hour as f32 - 12.) / 24.;
+                frame.moon_angle = frame.sun_angle + std::f32::consts::PI;
+                run(&frame, &mut history, &mut sky);
+                let rotation = glam::Quat::from_rotation_x(-frame.sun_path)
+                    * glam::Quat::from_rotation_z(frame.sun_angle);
+                let expected = rotation * Vec3::Y;
+                let sun = Vec4::from_array(sky.radiance[2]).truncate();
+                let moon = Vec4::from_array(sky.radiance[3]).truncate();
+                assert!(sun.distance(expected) < 1e-5);
+                assert!(moon.distance(-expected) < 1e-5);
+            }
+        }
+    }
+
+    #[test]
+    fn sky_reuse_measures_motion_from_last_rendered_probe() {
+        let mut frame = daylight();
+        let mut history = History::zeroed();
+        let mut sky = Sky::zeroed();
+        assert!(run(&frame, &mut history, &mut sky));
+        let first = sky.radiance;
+        frame.ticks += 1;
+        frame.sun_angle += 0.0002;
+        frame.eye[2] += 0.01;
+        assert!(!run(&frame, &mut history, &mut sky));
+        assert_eq!(first, sky.radiance);
+        frame.ticks += 4;
+        assert!(run(&frame, &mut history, &mut sky));
+        assert_ne!(first, sky.radiance);
+        frame.flags &= !CLOUDS;
+        assert!(run(&frame, &mut history, &mut sky));
+        frame.eye[0] += 4.;
+        frame.sun_angle += 0.0001;
+        assert!(!run(&frame, &mut history, &mut sky));
+        frame.sun_angle += 0.01;
+        assert!(run(&frame, &mut history, &mut sky));
+        frame.flags |= RESET;
+        assert!(run(&frame, &mut history, &mut sky));
+    }
+
+    #[test]
+    fn weather_phase_and_skybox_affect_both_light_and_probe() {
+        let mut frame = daylight();
+        let mut history = History::zeroed();
+        let mut sky = Sky::zeroed();
+        assert!(run(&frame, &mut history, &mut sky));
+        assert_eq!(sky.count, 1);
+        assert_eq!(sky.settings[1][1], 1.);
+        let clear = sky.radiance;
+        frame.rain = 0.;
+        assert!(run(&frame, &mut history, &mut sky));
+        assert_eq!(sky.count, 0);
+        let wet = sky.radiance;
+        frame.thunder = 1.;
+        assert!(run(&frame, &mut history, &mut sky));
+        for i in 0..2 {
+            for c in 0..3 {
+                assert!(clear[i][c] > wet[i][c] && wet[i][c] > sky.radiance[i][c]);
+            }
+        }
+        frame = daylight();
+        std::mem::swap(&mut frame.sun_angle, &mut frame.moon_angle);
+        assert!(run(&frame, &mut history, &mut sky));
+        assert!(sky.radiance[3][3] > 0.0 && sky.radiance[3][3] < clear[2][3]);
+        frame.phase = 4;
+        assert!(run(&frame, &mut history, &mut sky));
+        assert_eq!(sky.count, 0);
+        frame.flags &= !OVERWORLD;
+        assert!(run(&frame, &mut history, &mut sky));
+        assert_eq!(sky.settings[1][1], 0.);
+    }
+}

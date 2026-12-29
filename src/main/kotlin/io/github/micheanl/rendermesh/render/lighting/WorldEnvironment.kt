@@ -1,6 +1,8 @@
 package io.github.micheanl.rendermesh.render.lighting
 
-import com.mojang.blaze3d.pipeline.RenderTarget
+import io.github.micheanl.rendermesh.compat.AetheriumShadows
+import io.github.micheanl.rendermesh.compat.IrisShadows
+import io.github.micheanl.rendermesh.render.pipeline.SceneTarget
 import com.mojang.blaze3d.systems.RenderSystem
 import io.github.micheanl.rendermesh.camera.renderProjection
 import io.github.micheanl.rendermesh.ffm.SkyPlan
@@ -40,6 +42,8 @@ internal class WorldEnvironment(
     private var thunder = 0f
 
     fun extract(context: LevelExtractionContext) {
+        IrisShadows.beginFrame()
+        AetheriumShadows.beginFrame()
         if (level !== context.level()) {
             level = context.level()
             reset = true
@@ -61,7 +65,7 @@ internal class WorldEnvironment(
         thunder = context.level().getThunderLevel(tick)
     }
 
-    fun prepare(level: LevelRenderState, options: OptionsRenderState, visible: Boolean) {
+    fun prepare(level: LevelRenderState, options: OptionsRenderState, visible: Boolean, sunPath: Float) {
         prepared = false
         if (!settings.shadows && !settings.reflections) {
             volume?.close()
@@ -99,7 +103,7 @@ internal class WorldEnvironment(
             .putFloat(level.cloudHeight).putFloat(options.cloudRange.toFloat()).putInt(level.cloudColor).putInt(flags)
             .putInt(if (day) sky.moonPhase.index() else 0).putInt(MoonPhase.COUNT).putInt(sky.skybox.ordinal).putInt(SkyPlan.LEVELS)
             .putInt(clouds.getWidth(0)).putInt(clouds.getHeight(0)).putInt(SkyPlan.WIDTH).putInt(SkyPlan.HEIGHT)
-            .putFloat(settings.emission).putFloat(settings.bloom)
+            .putFloat(settings.emission).putFloat(settings.bloom).putFloat(Math.toRadians(sunPath.toDouble()).toFloat())
         next.prepare()
         if (visible) {
             val current = map ?: resources.allocate { WorldRadiance(resources, frame) }.also { map = it }
@@ -109,7 +113,7 @@ internal class WorldEnvironment(
         prepared = true
     }
 
-    fun capture(level: LevelRenderState, target: RenderTarget, lights: GpuSceneLights) {
+    fun capture(level: LevelRenderState, target: SceneTarget, lights: GpuSceneLights) {
         if (!prepared) return
         prepared = false
         val pass = checkNotNull(plan)
@@ -118,7 +122,7 @@ internal class WorldEnvironment(
         val encoder = device.createCommandEncoder()
         val sources = emitters.takeIf { pass.bounce && it.prepare(encoder) }
         val camera = level.cameraRenderState
-        val color = requireNotNull(target.colorTextureView)
+        val color = target.color
         val field = blocks?.takeIf { settings.shadows }
         val stable = sources?.stable == true && field?.changed != true
         val capture = pass.capture(

@@ -25,8 +25,12 @@ import org.lwjgl.system.MemoryUtil
 internal object EnvironmentFilter {
     private const val USAGE = GpuTexture.USAGE_TEXTURE_BINDING or GpuTexture.USAGE_RENDER_ATTACHMENT
     private val layout = RenderPassLayout.simple("Environment", GpuFormat.RGBA16_FLOAT, 1)
-    private val specular = pipeline("specular", 96)
+    private val specular = pipeline("specular", 128)
+    private val narrow = pipeline("specular", 16)
+    private val broad = pipeline("specular", 64)
     private val diffuse = pipeline("irradiance", 512)
+    private val cloth = pipeline("charlie", 128)
+    private val skyCloth = pipeline("charlie", 32)
     private val sky = pipeline("irradiance", 64)
     private val brdf = pipeline("integrate_brdf", 256)
 
@@ -81,16 +85,39 @@ internal object EnvironmentFilter {
     fun irradiance(encoder: CommandEncoder, source: GpuTextureView, resources: GpuResources) =
         filter(encoder, diffuse, source, 64, 32, 1, resources)
 
+    fun sheen(encoder: CommandEncoder, source: GpuTextureView, resources: GpuResources) =
+        filter(encoder, cloth, source, 128, 256, 1, resources)
+
     fun lookup(encoder: CommandEncoder, resources: GpuResources) = filter(encoder, brdf, null, 128, 128, 1, resources)
 
-    fun integrateSky(encoder: CommandEncoder, source: GpuTextureView, output: GpuTextureView) {
-        val angle = (2 * PI * PI / source.getWidth(0) / source.getHeight(0)).toFloat()
-        encoder.createRenderPass({ "Sky irradiance" }, layout, output, Optional.empty()).use { pass ->
-            pass.setPipeline(RenderSystem.getCompiledPipeline(sky, pass.activeSubpass()))
-            pass.setUniform("Sampler0", source, sampler())
+    class SkyRadiance(width: Int, height: Int, levels: Int, resources: GpuResources) {
+        private val device = RenderSystem.getDevice()
+        private val texture = resources.track(device.createTexture("Sky reflection", USAGE, GpuFormat.RGBA16_FLOAT,
+            width, height, 1, levels))
+        val view = resources.track(device.createTextureView(texture))
+        private val mips = Array(levels) { resources.track(device.createTextureView(texture, it, 1)) }
+
+        fun integrate(encoder: CommandEncoder, source: GpuTextureView, irradiance: GpuTextureView, sheen: GpuTextureView) {
+            Mipmaps.copy(encoder, source, mips[0])
+            for (level in 1..mips.lastIndex) {
+                val roughness = level.toFloat() / mips.lastIndex
+                convolve(encoder, if (roughness < 0.4f) narrow else broad, source, mips[level], roughness)
+            }
+            convolve(encoder, sky, source, irradiance)
+            convolve(encoder, skyCloth, source, sheen)
+        }
+    }
+
+    private fun convolve(
+        encoder: CommandEncoder, pipeline: RenderPipeline, source: GpuTextureView?, output: GpuTextureView, roughness: Float = 0f,
+    ) {
+        val angle = if (source == null) 0f else (2 * PI * PI / source.getWidth(0) / source.getHeight(0)).toFloat()
+        encoder.createRenderPass({ "Filter environment" }, layout, output, Optional.empty()).use { pass ->
+            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()))
+            if (source != null) pass.setUniform("Sampler0", source, sampler())
             MemoryStack.stackPush().use { stack ->
                 pass.pushConstants(stack.malloc(16).putFloat(1f / output.getWidth(0)).putFloat(1f / output.getHeight(0))
-                    .putFloat(0f).putFloat(angle).flip())
+                    .putFloat(roughness).putFloat(angle).flip())
             }
             pass.draw(3, 1, 0, 0)
         }
@@ -103,20 +130,9 @@ internal object EnvironmentFilter {
         val device = RenderSystem.getDevice()
         val output = resources.track(device.createTexture("Environment light", USAGE, GpuFormat.RGBA16_FLOAT,
             width, height, 1, levels))
-        val angle = if (source == null) 0f else (2 * PI * PI / source.getWidth(0) / source.getHeight(0)).toFloat()
-        MemoryStack.stackPush().use { stack ->
-            val constants = stack.malloc(16)
-            for (level in 0 until levels) {
-                device.createTextureView(output, level, 1).use { view ->
-                    encoder.createRenderPass({ "Filter environment" }, layout, view, Optional.empty()).use { pass ->
-                        pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()))
-                        if (source != null) pass.setUniform("Sampler0", source, sampler())
-                        constants.clear().putFloat(1f / output.getWidth(level)).putFloat(1f / output.getHeight(level))
-                            .putFloat(level.toFloat() / maxOf(1, levels - 1)).putFloat(angle)
-                        pass.pushConstants(constants.flip())
-                        pass.draw(3, 1, 0, 0)
-                    }
-                }
+        for (level in 0 until levels) {
+            device.createTextureView(output, level, 1).use { view ->
+                convolve(encoder, pipeline, source, view, level.toFloat() / maxOf(1, levels - 1))
             }
         }
         return resources.track(device.createTextureView(output))

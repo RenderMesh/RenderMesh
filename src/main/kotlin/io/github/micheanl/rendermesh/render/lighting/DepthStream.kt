@@ -2,8 +2,10 @@ package io.github.micheanl.rendermesh.render.lighting
 
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice
 import com.mojang.renderpearl.api.commands.RenderPass
+import com.mojang.renderpearl.api.textures.GpuTextureView
 import io.github.micheanl.rendermesh.ffm.DepthPlan
 import io.github.micheanl.rendermesh.ffm.LightPlan
+import io.github.micheanl.rendermesh.render.draw.DepthMode
 import io.github.micheanl.rendermesh.render.resource.UploadStream
 
 internal class DepthStream(private val depth: DepthPass) : AutoCloseable {
@@ -14,7 +16,7 @@ internal class DepthStream(private val depth: DepthPass) : AutoCloseable {
     private var glow = false
     private var valid = false
 
-    fun prepare(lights: LightPlan? = null, emission: Boolean = false): Boolean {
+    fun prepare(lights: LightPlan? = null, emission: Boolean = false, filter: Boolean = false): Boolean {
         val scene = depth.instances
         val batches = depth.batches
         if (!scene.populated || lights?.faces == 0) {
@@ -32,7 +34,7 @@ internal class DepthStream(private val depth: DepthPass) : AutoCloseable {
             revisions[i].refresh(batches[i]) { dirty = true }
         }
         val frame = plan ?: DepthPlan().also { plan = it }
-        val changed = frame.prepare(scene, lights, dirty)
+        val changed = frame.prepare(scene, lights, dirty, filter)
         if (changed) {
             if (lights != null) {
                 for (i in batches.indices) {
@@ -56,8 +58,11 @@ internal class DepthStream(private val depth: DepthPass) : AutoCloseable {
         return changed
     }
 
-    fun draw(pass: RenderPass, face: Int = 0, shadows: Boolean = true) {
-        plan?.let { depth.draw(pass, it, rows, face, shadows, glow) }
+    fun draw(
+        pass: RenderPass, face: Int = 0, mode: DepthMode = if (glow) DepthMode.EMISSION else DepthMode.VISIBILITY,
+        closer: GpuTextureView? = null,
+    ) {
+        plan?.let { depth.draw(pass, it, rows, face, mode, closer) }
     }
 
     override fun close() {

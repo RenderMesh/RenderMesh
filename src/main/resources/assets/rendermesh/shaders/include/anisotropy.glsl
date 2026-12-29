@@ -1,9 +1,10 @@
 vec3 stretchDirection;
 vec3 crossDirection;
 vec2 directionAlpha;
+float stretch;
 
 void prepareAnisotropy(vec3 n, float alpha) {
-    vec2 st = vec2(0.0);
+    vec2 st = coordinates.xy;
     vec2 direction = Anisotropy.yz;
     float strength = Anisotropy.x;
 #ifdef ANISOTROPY_MAP
@@ -22,6 +23,7 @@ void prepareAnisotropy(vec3 n, float alpha) {
     if (squared < 1e-20) strength = 0.0;
     stretchDirection = axis * inversesqrt(max(1e-20, squared));
     crossDirection = cross(n, stretchDirection);
+    stretch = strength;
     directionAlpha = vec2(mix(alpha, 1.0, strength * strength), alpha);
 }
 
@@ -37,4 +39,11 @@ float anisotropicGgx(vec3 v, vec3 l, vec3 h, float nv, float nl, float nh) {
     float gv = nl * length(vec3(anisotropicComponents(v) * directionAlpha, nv));
     float gl = nv * length(vec3(anisotropicComponents(l) * directionAlpha, nl));
     return distribution * (0.5 / (gv + gl));
+}
+
+vec3 anisotropicNormal(vec3 n, vec3 v, float roughness) {
+    vec3 projected = v - crossDirection * dot(v, crossDirection);
+    float weight = 1.0 - stretch * (1.0 - roughness);
+    vec3 axis = mix(projected, n, weight * weight * weight * weight);
+    return dot(axis, axis) > 1e-10 ? normalize(axis) : n;
 }

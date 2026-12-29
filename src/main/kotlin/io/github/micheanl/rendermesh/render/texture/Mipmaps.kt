@@ -12,6 +12,7 @@ import com.mojang.renderpearl.api.textures.GpuTexture
 import com.mojang.renderpearl.api.textures.GpuTextureView
 import com.mojang.renderpearl.backend.opengl.GlTextureView
 import io.github.micheanl.rendermesh.render.pipeline.ShaderAssets
+import io.github.micheanl.rendermesh.render.pipeline.SceneEncoding
 import java.util.Optional
 import net.minecraft.client.renderer.BindGroupLayouts
 import net.minecraft.client.renderer.RenderPassLayouts
@@ -19,18 +20,21 @@ import org.lwjgl.opengl.GL33C.*
 
 internal object Mipmaps {
     private val shader = ShaderAssets.id("core/mipmap")
-    enum class Content { COLOR, LINEAR, NORMAL, PBR_NORMAL, SRGB, LAB_NORMAL, LAB_SPECULAR }
+    enum class Content(val opaqueBase: Boolean = false) {
+        COLOR, OPAQUE(true), LINEAR, NORMAL, PBR_NORMAL(true), SRGB, LAB_NORMAL, LAB_SPECULAR
+    }
 
     private val scales = Content.entries.associateWith { pipeline(it.name.lowercase()) }
     private val copy = pipeline("copy")
+    private val decode = SceneEncoding.entries.associateWith { pipeline(it.name.lowercase(), it) }
     private val hdr = RenderPassLayout.simple("HDR mipmap", GpuFormat.RGBA32_FLOAT, 1)
     private val half = RenderPassLayout.simple("Radiance mipmap", GpuFormat.RGBA16_FLOAT, 1)
 
-    private fun pipeline(operation: String) = RenderPipeline.builder().apply {
-        withLocation(ShaderAssets.id("mipmap/$operation"))
+    private fun pipeline(operation: String, encoding: SceneEncoding? = null) = RenderPipeline.builder().apply {
+        withLocation(ShaderAssets.id(if (encoding == null) "mipmap/$operation" else "scene/$operation"))
         withVertexShader(ShaderAssets.id("core/fullscreen"))
-        withFragmentShader(shader)
-        withShaderDefine(operation.uppercase() + "_LEVEL")
+        withFragmentShader(if (encoding == null) shader else ShaderAssets.id("core/scene_color"))
+        if (encoding == null) withShaderDefine(operation.uppercase() + "_LEVEL") else encoding.configure(this)
         withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
         withCull(false)
         withBindGroupLayout(BindGroupLayouts.SAMPLER0)
@@ -74,6 +78,10 @@ internal object Mipmaps {
 
     fun downsample(encoder: CommandEncoder, source: GpuTextureView, target: GpuTextureView) {
         draw(encoder, source, target, scales.getValue(Content.SRGB))
+    }
+
+    fun decode(encoder: CommandEncoder, source: GpuTextureView, target: GpuTextureView, encoding: SceneEncoding) {
+        draw(encoder, source, target, decode.getValue(encoding))
     }
 
     fun linear(encoder: CommandEncoder, source: GpuTextureView, target: GpuTextureView) {

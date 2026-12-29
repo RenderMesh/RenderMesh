@@ -40,10 +40,10 @@ void writeFogDistance(int outputIndex, vec3 p) {
 layout(location = 2) out vec3 relativePosition VARYING;
 layout(location = 3) out vec3 worldNormal VARYING;
 layout(location = 4) flat out vec3 lightColor VARYING;
-#ifdef SCENE_LIGHTS
-layout(location = 13) flat out float skyExposure VARYING;
+#if defined(IMAGE_BASED_LIGHTING) || defined(SCENE_LIGHTS)
+layout(location = 13) flat out vec4 localLight VARYING;
 #endif
-#if defined(SURFACE_MAPS) || defined(SECONDARY_UV)
+#if defined(SURFACE_MAPS) || defined(SECONDARY_UV) || defined(ANISOTROPY)
 layout(location = 5) out vec4 coordinates VARYING;
 #endif
 #ifdef SECONDARY_UV
@@ -151,13 +151,15 @@ void writeMaterial(int outputIndex, int vertex, vec3 p, vec3 n, vec4 tangent, ma
     worldTangent AT = vec4(model * tangent.xyz, tangent.w * orientation);
 #endif
     relativePosition AT = p;
-    lightColor AT = sample_lightmap(Sampler2, lightCoordinates(instance.w)).rgb;
-#ifdef SCENE_LIGHTS
-    skyExposure AT = min(1.0, float(lightCoordinates(instance.w).y) / 240.0);
+    ivec2 lighting = lightCoordinates(instance.w);
+    lightColor AT = sample_lightmap(Sampler2, lighting).rgb;
+#if defined(IMAGE_BASED_LIGHTING) || defined(SCENE_LIGHTS)
+    vec3 blockLight = sample_lightmap(Sampler2, ivec2(lighting.x, 0)).rgb;
+    localLight AT = vec4(blockLight, min(1.0, float(lighting.y) / 240.0));
 #endif
 #ifdef SECONDARY_UV
     coordinates AT = vec4(texCoord, texelFetch(SecondaryUv, vertex).xy);
-#elif defined(SURFACE_MAPS)
+#elif defined(SURFACE_MAPS) || defined(ANISOTROPY)
     coordinates AT = texCoord.xyxy;
 #endif
 #endif

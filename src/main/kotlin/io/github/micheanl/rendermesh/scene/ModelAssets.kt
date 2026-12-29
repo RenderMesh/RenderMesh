@@ -19,7 +19,8 @@ internal class ModelAssets(private val world: Boolean) {
         val geometry = resources.allocate { MeshBuffers(model, mode, dynamic, resources) }
         val textures = GpuTextures(resources)
         val layers by lazy(LazyThreadSafetyMode.NONE) {
-            if (dynamic || geometry.meshlets != null || geometry.skin != null || model.mesh.hasMorphDeltas) null
+            if (dynamic || geometry.meshlets != null || geometry.skin != null || model.mesh.hasMorphDeltas ||
+                model.animations.any { it.materialCount != 0 }) null
             else LayerBatch.create(model, textures, resources, world)
         }
         private var bindings: Array<Identifier>? = null

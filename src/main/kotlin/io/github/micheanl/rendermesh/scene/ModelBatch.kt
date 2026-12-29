@@ -1,7 +1,9 @@
 package io.github.micheanl.rendermesh.scene
 
 import com.mojang.blaze3d.systems.RenderSystem
+import io.github.micheanl.rendermesh.Model
 import io.github.micheanl.rendermesh.ModelState
+import io.github.micheanl.rendermesh.render.material.AnimatedUniforms
 import io.github.micheanl.rendermesh.render.animation.GpuPoseCache
 import io.github.micheanl.rendermesh.render.draw.DrawList
 import io.github.micheanl.rendermesh.render.geometry.GpuMesh
@@ -11,12 +13,17 @@ import io.github.micheanl.rendermesh.render.ModelRenderer
 class ModelBatch internal constructor(
     private val scene: RenderScene,
     internal val mesh: GpuMesh,
-    internal val draws: DrawList,
+    private val model: Model,
+    private val upload: ModelAssets.Upload,
     internal val renderer: ModelRenderer?,
     val state: ModelState,
 ) : AutoCloseable {
     val mode get() = mesh.mode
-    internal val entities = renderer?.let { mesh.resources.track(EntityMesh(mesh, it, draws.layers)) }
+    private val uniforms = state.materials?.let { AnimatedUniforms(mesh.resources) }
+    private var revision = 0L
+    internal var draws = DrawList(model, mesh, upload.textures, upload.layers)
+        private set
+    internal val entities = renderer?.takeIf { uniforms == null }?.let { mesh.resources.track(EntityMesh(mesh, it, draws.layers)) }
     internal var useMesh = false
     internal var cachedPose: GpuPoseCache? = null
     internal var fogged = true
@@ -25,6 +32,14 @@ class ModelBatch internal constructor(
     internal var count = 0
     var isClosed = false
         private set
+
+    internal fun prepareMaterials() {
+        val animation = state.materials ?: return
+        if (animation.revision == revision) return
+        checkNotNull(uniforms).rewind()
+        draws = DrawList(model, mesh, upload.textures, null, animation.parts, uniforms)
+        revision = animation.revision
+    }
 
     internal fun firstVisible(shadow: Boolean = false): Int {
         for (i in instances.indices) {

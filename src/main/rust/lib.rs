@@ -9,7 +9,7 @@ mod world;
 
 use schema::{Error, Result};
 
-const ABI_VERSION: u32 = 4;
+const ABI_VERSION: u32 = 6;
 
 #[unsafe(no_mangle)]
 extern "C" fn abi_version() -> u32 {

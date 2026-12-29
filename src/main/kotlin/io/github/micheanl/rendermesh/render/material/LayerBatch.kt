@@ -123,7 +123,7 @@ internal class LayerBatch private constructor(
             if (model.parts.size < MIN_DRAWS || !TextureArray.isSupported()) return null
             return Arena.ofConfined().use { arena ->
                 val plan = LayerPlan.create(model, arena, MIN_DRAWS) ?: return null
-                val sources = plan.maps.map { textures.view(it) }
+                val sources = plan.maps.map { textures.view(it, Mipmaps.Content.OPAQUE) }
                 optionalUpload("material layers") {
                     resources.allocate {
                         val layers = TextureArray.copyOf(sources) ?: return@allocate null

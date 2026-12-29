@@ -1,7 +1,8 @@
 package io.github.micheanl.rendermesh.render.lighting
 
 import com.mojang.blaze3d.pipeline.RenderPipeline
-import com.mojang.blaze3d.pipeline.RenderTarget
+import io.github.micheanl.rendermesh.render.pipeline.SceneTarget
+import io.github.micheanl.rendermesh.render.pipeline.SceneEncoding
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.renderpearl.api.GpuFormat
 import com.mojang.renderpearl.api.commands.CommandEncoder
@@ -51,9 +52,9 @@ internal class WorldFrame(geometry: DepthPass) : AutoCloseable {
 
     val previousLighting get() = checkNotNull(history)[writeIndex xor 1]
 
-    fun capture(encoder: CommandEncoder, target: RenderTarget, plan: SkyPlan) {
-        val color = requireNotNull(target.colorTextureView)
-        val sceneDepth = requireNotNull(target.depthTextureView)
+    fun capture(encoder: CommandEncoder, target: SceneTarget, plan: SkyPlan) {
+        val color = target.color
+        val sceneDepth = target.depth
         val width = plan.width
         val height = plan.height
         val emitters = plan.glow
@@ -83,14 +84,14 @@ internal class WorldFrame(geometry: DepthPass) : AutoCloseable {
                 if (glowTexture != null) withAttachment(glowTexture, clear)
                 withAttachment(surface, 1f)
             }.build()
-            encoder.createRenderPass(descriptor).use { visibility.draw(it, shadows = false) }
+            encoder.createRenderPass(descriptor).use { visibility.draw(it) }
         }
         val cache = RenderSystem.getSamplerCache()
         val bloom = if (emitters) glow else null
         val pass = if (bloom == null) encoder.createRenderPass({ "World reflection capture" }, hdr, view, Optional.empty())
         else encoder.createRenderPass({ "World light capture" }, paired, view, bloom.target)
         pass.use {
-            val pipeline = if (emitters) luminous else capture
+            val pipeline = (if (emitters) luminous else capture).getValue(target.encoding)
             pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()))
             pass.setUniform("SceneColor", color, cache.getClampToEdge(FilterMode.LINEAR))
             pass.setUniform("SceneDepth", sceneDepth, cache.getClampToEdge(FilterMode.NEAREST))
@@ -122,11 +123,12 @@ internal class WorldFrame(geometry: DepthPass) : AutoCloseable {
         private val paired = RenderPassLayout.simple("World light capture", GpuFormat.RGBA16_FLOAT, 2)
         val emissionLayout: RenderPassLayout =
             RenderPassLayout.simple("Emitting surfaces", GpuFormat.RGBA16_FLOAT, 1, GpuFormat.D32_FLOAT)
-        private val capture = pipeline(false)
-        private val luminous = pipeline(true)
+        private val capture = SceneEncoding.entries.associateWith { pipeline(false, it) }
+        private val luminous = SceneEncoding.entries.associateWith { pipeline(true, it) }
 
-        private fun pipeline(emission: Boolean) = RenderPipeline.builder().apply {
-            withLocation(ShaderAssets.id(if (emission) "world/emitters" else "world/capture"))
+        private fun pipeline(emission: Boolean, encoding: SceneEncoding) = RenderPipeline.builder().apply {
+            withLocation(ShaderAssets.id("world/capture/$emission/${encoding.name.lowercase()}"))
+            encoding.configure(this)
             withVertexShader(ShaderAssets.id("core/fullscreen"))
             withFragmentShader(ShaderAssets.id("core/world_frame"))
             withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
