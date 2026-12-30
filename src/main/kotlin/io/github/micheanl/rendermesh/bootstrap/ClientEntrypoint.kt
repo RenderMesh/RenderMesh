@@ -1,13 +1,13 @@
 package io.github.micheanl.rendermesh.bootstrap
 
 import io.github.micheanl.rendermesh.camera.GameCamera
+import io.github.micheanl.rendermesh.ffm.RigidWorld
 import io.github.micheanl.rendermesh.render.EntityFeature
+import io.github.micheanl.rendermesh.render.GuiModelRenderer
 import io.github.micheanl.rendermesh.render.backend.compute.GpuCloth
 import io.github.micheanl.rendermesh.render.backend.compute.GpuRig
-import io.github.micheanl.rendermesh.ffm.RigidWorld
-import io.github.micheanl.rendermesh.simulation.cloth.ClothSimulation
-import io.github.micheanl.rendermesh.render.GuiModelRenderer
 import io.github.micheanl.rendermesh.scene.RenderScene
+import io.github.micheanl.rendermesh.simulation.cloth.ClothSimulation
 import io.github.micheanl.rendermesh.world.client.ClientModels
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
@@ -26,7 +26,7 @@ object ClientEntrypoint : ClientModInitializer {
         PictureInPictureRendererRegistry.register { GuiModelRenderer() }
         ClientModels.register(scene)
         LevelExtractionEvents.END_EXTRACTION.register {
-            ClientModels.extract(it.level())
+            ClientModels.extract(it.level(), it.levelState())
             scene.extract(it)
         }
         LevelRenderEvents.COLLECT_SUBMITS.register {

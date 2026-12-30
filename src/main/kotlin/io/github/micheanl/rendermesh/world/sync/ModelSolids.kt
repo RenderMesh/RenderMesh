@@ -16,7 +16,7 @@ internal sealed interface ModelShape {
     fun boxes(root: Matrix4x3d, state: ModelState?): List<Aabb>
 
     class Fixed(parts: List<Aabb>) : ModelShape {
-        private val local = java.util.List.copyOf(parts)
+        val local: List<Aabb> = java.util.List.copyOf(parts)
         init {
             require(local.size in 1..MAX_PARTS && local.all { it.width > 0 && it.height > 0 && it.depth > 0 })
         }

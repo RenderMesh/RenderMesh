@@ -2,6 +2,7 @@ package io.github.micheanl.rendermesh.world.sync
 
 import io.github.micheanl.rendermesh.collision.Aabb
 import io.github.micheanl.rendermesh.world.WorldModelSnapshot
+import io.github.micheanl.rendermesh.world.interaction.Targets
 import net.minecraft.resources.Identifier
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4x3d
@@ -18,6 +19,7 @@ internal const val PARTICLE_VALUES = 4
 internal fun modelId(name: String): Identifier {
     require(name.length <= MAX_RESOURCE && ':' in name) { "Use a namespaced model resource id" }
     val id = requireNotNull(Identifier.tryParse(name)) { "Invalid model resource id" }
+    require(id.namespace != "." && id.namespace != "..") { "Invalid resource namespace" }
     require(id.toString() == name && id.path.split('/').none { it.isEmpty() || it == "." || it == ".." }) {
         "Invalid model resource path"
     }
@@ -109,10 +111,23 @@ internal class Deformation(val joints: FloatArray, val particles: IntArray) {
         require(particles.indices.all { it % PARTICLE_VALUES == 3 || Float.fromBits(particles[it]).isFinite() })
     }
 
+    val length get() = (joints.size + particles.size) * 4
+
     override fun equals(other: Any?): Boolean = this === other || other is Deformation &&
         joints.contentEquals(other.joints) && particles.contentEquals(other.particles)
 
     override fun hashCode(): Int = 31 * joints.contentHashCode() + particles.contentHashCode()
+}
+
+internal data class Identity(val persistentId: String? = null, val fingerprint: String? = null) {
+    init {
+        persistentId?.let(::modelId)
+        if (fingerprint != null) require(fingerprint.length == 64 && fingerprint.all { it in '0'..'9' || it in 'a'..'f' })
+    }
+
+    companion object {
+        val NONE = Identity()
+    }
 }
 
 internal data class ModelRecord(
@@ -125,6 +140,8 @@ internal data class ModelRecord(
     val appearance: Appearance = Appearance(),
     val deformation: Deformation? = null,
     val discontinuity: Long = 0,
+    val targets: Targets = Targets.EMPTY,
+    val identity: Identity = Identity.NONE,
 ) {
     init {
         require(id > 0)
@@ -137,6 +154,6 @@ internal data class ModelRecord(
         motion != null, motion?.velocity ?: Vec3.ZERO, motion?.grounded == true,
         java.util.List.copyOf(collision.at(placement.position)), collision.restitution,
         deformation != null, (deformation?.joints?.size ?: 0) / JOINT_VALUES,
-        (deformation?.particles?.size ?: 0) / PARTICLE_VALUES,
+        (deformation?.particles?.size ?: 0) / PARTICLE_VALUES, identity.persistentId, identity.fingerprint,
     )
 }

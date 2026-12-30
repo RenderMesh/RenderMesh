@@ -3,6 +3,7 @@ pub mod cloth;
 pub mod field;
 pub mod motion;
 pub mod rigid;
+mod terrain;
 mod volume;
 
 use glam::DVec3;

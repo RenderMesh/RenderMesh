@@ -152,7 +152,7 @@ For the [Khronos BoomBox sample](https://github.com/KhronosGroup/glTF-Sample-Ass
 ## Development branch
 
 > [!NOTE]
-> The following APIs are in development. The published 0.2.3 library uses ABI 6. Build the JVM and Rust parts together for ABI 7.
+> The following APIs are in development. The published 0.2.3 library uses ABI 6. Build the JVM and Rust parts together for ABI 8 and world protocol v2.
 
 ### Multiplayer
 
@@ -169,6 +169,14 @@ fun spawnCart(level: ServerLevel) = level.spawnModel("demo:models/cart.glb", 8.0
 ```
 
 Use your model's ID and clip name. Package the asset on both sides. Keep the returned handle and call `close()` when removing the cart. The library also supports animated hitboxes, rigid rigs and cloth. See the [multiplayer guide](https://github.com/RenderMesh/RenderMesh/wiki/Multiplayer) and the compiled [Kotlin](skills/rendermesh/examples/MultiplayerExample.kt) and [Java](skills/rendermesh/examples/MultiplayerJavaExample.java) examples.
+
+### Persistent world objects
+
+Give a model a stable key with `persistent("demo:west_gate")`. When required chunks unload, RenderMesh suspends physics and animation. Loading the level restores the saved pose and registered behavior.
+
+Bind use, attack and pick actions to the body or a named part. The server checks reach, visibility and obstruction. A missing or mismatched client asset gets a visible marker over its solid geometry.
+
+See the [persistent gate](https://github.com/RenderMesh/RenderMesh/wiki/World-Objects) in [Kotlin](skills/rendermesh/examples/GateExample.kt) and [Java](skills/rendermesh/examples/GateJavaExample.java), and the [interaction guide](https://github.com/RenderMesh/RenderMesh/wiki/Interactions).
 
 ### Client placement and custom physics
 

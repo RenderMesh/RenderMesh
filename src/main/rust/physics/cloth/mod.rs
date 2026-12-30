@@ -1,3 +1,4 @@
+pub(crate) mod checkpoint;
 pub mod compute;
 mod constraints;
 mod contacts;
@@ -175,6 +176,14 @@ pub fn build(layout: &[u8], data: &[u8], _: &[u8], output: &mut [u8]) -> Result<
         return Err(Error::Input);
     }
     constraints::build(frame, points, triangles, write::<Link>(output)?)
+}
+
+pub fn sweep(_: &[u8], frame: &[u8], points: &mut [u8], out: &mut [u8]) -> Result<usize> {
+    let mut sweep = super::terrain::Sweep::new(frame)?;
+    for point in read::<Particle>(points)? {
+        sweep.particle(point.position, point.previous);
+    }
+    sweep.finish(out)
 }
 
 pub fn step(layout: &[u8], scene: &[u8], state: &mut [u8], output: &mut [u8]) -> Result<usize> {

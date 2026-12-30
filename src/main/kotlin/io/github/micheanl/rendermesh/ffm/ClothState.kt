@@ -5,6 +5,8 @@ import io.github.micheanl.rendermesh.geometry.DynamicSurface
 import io.github.micheanl.rendermesh.internal.storage.NativeBuffer
 import io.github.micheanl.rendermesh.internal.storage.storageCleaner
 import io.github.micheanl.rendermesh.simulation.cloth.ClothTopology
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.lang.foreign.MemorySegment
 import java.nio.ByteBuffer
 import java.nio.ByteOrder.LITTLE_ENDIAN
@@ -56,6 +58,7 @@ internal class ClothState(mesh: ClothTopology, scale: Double, private val region
     val points: MemorySegment
     private val particles: ByteBuffer
     private var previousDt = 0.0
+    private val margin = mesh.patch.margin.toDouble()
 
     init {
         val patch = mesh.patch
@@ -84,6 +87,18 @@ internal class ClothState(mesh: ClothTopology, scale: Double, private val region
         val links = storage.asSlice(particleBytes, maxLinks * LINK_BYTES)
         val linkCount = build.invoke(layout, points, MemorySegment.NULL, links)
         state = storage.asSlice(0, particleBytes + linkCount * LINK_BYTES + cellBytes)
+    }
+
+    fun sweep(seconds: Double, gravity: Vector3dc, wind: Vector3dc): Aabb =
+        sweep.query(MemorySegment.NULL, points, seconds, previousDt, margin, gravity, wind)
+
+    fun checkpoint(input: DataInputStream?, output: DataOutputStream?) {
+        if (input != null) {
+            val step = input.readDouble()
+            require(step in 0.0..1.0)
+            previousDt = step
+        } else checkNotNull(output).writeDouble(previousDt)
+        checkpoint.transfer(MemorySegment.NULL, points, input, output)
     }
 
     fun target(i: Int, point: Vector3dc) {
@@ -120,6 +135,8 @@ internal class ClothState(mesh: ClothTopology, scale: Double, private val region
         const val POSITION = 56
         const val ROPE = 1
         const val RESET = 2
+        val sweep = SecondarySweep("cloth_sweep")
+        val checkpoint = MotionCheckpoint("cloth_checkpoint")
         val build = Kernel("build_constraints")
         val step = Kernel("step_cloth", true)
     }

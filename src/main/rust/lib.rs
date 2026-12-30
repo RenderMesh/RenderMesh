@@ -6,3 +6,4 @@ mod geometry;
 mod physics;
 mod plan;
 mod schema;
+mod world;

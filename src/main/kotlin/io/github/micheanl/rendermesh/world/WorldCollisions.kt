@@ -10,6 +10,7 @@ import io.github.micheanl.rendermesh.simulation.GRAVITY
 import io.github.micheanl.rendermesh.simulation.ModelSimulation
 import io.github.micheanl.rendermesh.simulation.requireRoot
 import io.github.micheanl.rendermesh.simulation.requireStep
+import io.github.micheanl.rendermesh.world.sync.Terrain
 import kotlin.math.floor
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.CollisionGetter
@@ -57,7 +58,7 @@ class WorldCollisions @JvmOverloads constructor(
     ) {
         check(!simulation.isClosed) { "Simulation is closed" }
         requireStep(root, seconds, gravity, wind)
-        simulation.update(root, seconds, boxes(area), wind, gravity)
+        if (isLoaded(area)) simulation.update(root, seconds, boxes(area), wind, gravity)
     }
 
     private fun obstacles(bounds: Aabb, travel: Vector3dc, rebound: Double): List<Aabb> {
@@ -66,6 +67,8 @@ class WorldCollisions @JvmOverloads constructor(
         val sweep = if (rebound == 0.0) forward else forward.union(bounds.moved(-travel.x(), -travel.y(), -travel.z()))
         return query(sweep, 1e-6)
     }
+
+    fun isLoaded(area: Aabb): Boolean = Terrain(area).loaded(level)
 
     fun boxes(area: Aabb): List<Aabb> = query(area, 0.0)
 

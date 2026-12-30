@@ -4,6 +4,7 @@
   "plugin": "io.github.micheanl.rendermesh.mixins.ClientMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "interaction.WorldInputMixin",
     "camera.CameraMixin",
     "camera.GameRendererMixin",
     "frontend.BaseGpuTextureMixin",

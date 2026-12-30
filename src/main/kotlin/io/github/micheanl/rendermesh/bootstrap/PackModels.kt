@@ -35,6 +35,8 @@ class PackModels @JvmOverloads constructor(
 
 internal fun resolveModelResource(model: Identifier, name: String): Identifier {
     val direct = if (':' in name) Identifier.parse(name) else null
+    val namespace = (direct ?: model).namespace
+    require(namespace != "." && namespace != "..") { "Invalid resource namespace" }
     val path = direct?.path ?: name
     require(path.isNotEmpty() && !path.startsWith('/')) { "Invalid model resource: $name" }
     val folder = if (direct == null) model.path.substringBeforeLast('/', "") else ""

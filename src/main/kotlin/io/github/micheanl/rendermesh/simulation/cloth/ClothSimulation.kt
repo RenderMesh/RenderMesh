@@ -11,6 +11,8 @@ import io.github.micheanl.rendermesh.simulation.CALM
 import io.github.micheanl.rendermesh.simulation.GRAVITY
 import io.github.micheanl.rendermesh.simulation.requireStep
 import io.github.micheanl.rendermesh.simulation.rigid.SkeletonDynamics
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import kotlin.math.ceil
 import org.joml.Matrix4x3d
 import org.joml.Matrix4x3dc
@@ -58,6 +60,20 @@ class ClothSimulation(model: Model, scale: Double, patches: List<ClothPatch> = m
     override fun close() {
         colliders.close()
         surface.close()
+    }
+
+    internal fun sweep(seconds: Double, gravity: Vector3dc, wind: Vector3dc): Aabb {
+        checkOpen()
+        check(!fresh && !isGpuAccelerated)
+        var area = panels.first().state.sweep(seconds, gravity, wind)
+        for (i in 1 until panels.size) area = area.union(panels[i].state.sweep(seconds, gravity, wind))
+        return area
+    }
+
+    internal fun checkpoint(input: DataInputStream?, output: DataOutputStream?) {
+        checkOpen()
+        check(!fresh && !isGpuAccelerated)
+        for (panel in panels) panel.state.checkpoint(input, output)
     }
 
     fun reset() {

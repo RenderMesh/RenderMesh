@@ -33,6 +33,22 @@ fun main() {
     replicationChecks()
     constantPoseAnimation()
     protocolChecks()
+    deltaChecks()
+    syncBudgetChecks()
+    idleRevisionChecks()
+    unavailableChunks()
+    chunkLifecycleChecks()
+    chunkEdgeChecks()
+    secondarySweepChecks()
+    persistenceChecks()
+    secondaryMotionRestartChecks()
+    savedDataChecks()
+    behaviorRestartChecks()
+    faultRetentionChecks()
+    interactionChecks()
+    authorityChecks()
+    assetChecks()
+    changedRigChecks()
     serverModelChecks()
     pausedReplicationChecks()
     compoundBodyChecks()
@@ -78,6 +94,7 @@ internal class Fixture(
     override fun rendermeshCollisions(create: Boolean) = space
 
     val chunks = mutableSetOf<Pair<Int, Int>>()
+    val unloaded = mutableSetOf<Pair<Int, Int>>()
     var blockRequests = 0
     var entityRequests = 0
 
@@ -93,7 +110,7 @@ internal class Fixture(
 
     override fun getChunkForCollisions(x: Int, z: Int): BlockGetter? {
         chunks.add(x to z)
-        return null
+        return if (blocks == null || x to z in unloaded) null else this
     }
 
     override fun getWorldBorder(): WorldBorder = error("Unexpected world border lookup")

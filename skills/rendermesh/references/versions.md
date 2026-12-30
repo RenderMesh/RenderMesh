@@ -23,6 +23,16 @@ inspect `io.github.micheanl.rendermesh.world.WorldModels` and
 clients use the same development revision. Keep client-only imports out of
 common initializers.
 
+For persisted objects check the method signatures in the resolved JAR.
+
+```sh
+javap -classpath "$RENDERMESH_JAR" io.github.micheanl.rendermesh.world.WorldModels
+javap -classpath "$RENDERMESH_JAR" io.github.micheanl.rendermesh.world.SyncedModel
+```
+
+Look for `registerBehavior`, `getOrSpawn`, `persistent` and `onInteract`.
+Use the [saved object guide](world-objects.md) for ownership rules.
+
 ## Inspect on either version
 
 ```kotlin

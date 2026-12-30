@@ -16,7 +16,7 @@ private const val RESOURCE = "demo:models/gate.glb"
 private val floor = Shapes.box(-32.0, -1.0, -32.0, 32.0, 0.0, 32.0)
 private val box = Aabb(-.5, 0.0, -.25, .5, 1.0, .25)
 
-private fun gateModel() = RenderDSL.model {
+internal fun gateModel() = RenderDSL.model {
     skeleton { joint("panel") }
     part {
         val a = vertex(-.5f, 0f, -.25f)
@@ -45,8 +45,10 @@ internal fun serverModelChecks() {
         ++loads
         gate
     }
-    for (invalid in listOf("", "gate", "test:/path", ":path", "a:../model.obj", "a:path//model", "a:path/./model")) {
-        check(runCatching { models.spawn(invalid, Vec3.ZERO) }.isFailure)
+    val malformed = listOf("", "gate", "test:/path", ":path", "a:../model.obj", "a:path//model",
+        "a:path/./model", "..:model.glb", ".:model.glb")
+    for (invalid in malformed) {
+        check(runCatching { models.spawn(invalid, Vec3.ZERO) }.isFailure) { invalid }
     }
     check(runCatching {
         models.spawn(RESOURCE, Vec3.ZERO) {

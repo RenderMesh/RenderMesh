@@ -22,7 +22,7 @@ import org.joml.Matrix4x3f
 import org.joml.Vector3d
 import org.joml.Vector3f
 
-private fun curtain() = RenderDSL.model {
+internal fun curtain() = RenderDSL.model {
     skeleton { joint("ring", rest = { translation(0f, 1f, 0f) }) }
     part {
         val a = vertex(-.12f, .9f, -.1f)

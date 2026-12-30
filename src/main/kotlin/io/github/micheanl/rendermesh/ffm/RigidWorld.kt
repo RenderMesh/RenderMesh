@@ -7,6 +7,9 @@ import io.github.micheanl.rendermesh.dynamics.ModelDynamics
 import io.github.micheanl.rendermesh.dynamics.RigidBody
 import io.github.micheanl.rendermesh.internal.storage.NativeBuffer
 import io.github.micheanl.rendermesh.internal.storage.storageCleaner
+import io.github.micheanl.rendermesh.simulation.CALM
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
 import java.nio.ByteBuffer
@@ -74,6 +77,18 @@ internal class RigidWorld(dynamics: ModelDynamics, skeleton: Skeleton?, private 
 
     fun resident(pose: Pose?, root: Matrix4x3dc): Solver? = solver?.takeIf {
         drivenPose === pose && (pose?.revision ?: -1L) == poseRevision && origin.equals(root, 0.0)
+    }
+
+    fun sweep(seconds: Double, gravity: Vector3dc): Aabb {
+        check(!fresh && solver == null)
+        header(LAYOUT_BYTES)
+        return sweep.query(packet, state, seconds, 0.0, 0.0, gravity, CALM)
+    }
+
+    fun checkpoint(input: DataInputStream?, output: DataOutputStream?) {
+        check(!fresh && solver == null)
+        header(LAYOUT_BYTES)
+        checkpoint.transfer(packet, state, input, output)
     }
 
     fun reset() {
@@ -204,6 +219,8 @@ internal class RigidWorld(dynamics: ModelDynamics, skeleton: Skeleton?, private 
         const val LAYOUT_BYTES = 16
         const val FRAME_BYTES = 152
         const val IMPULSE_BYTES = 72
+        private val sweep = SecondarySweep("rig_sweep")
+        private val checkpoint = MotionCheckpoint("rig_checkpoint")
         val prepare = Kernel("prepare_rig")
         val advance = Kernel("step_rig", true)
         val push = Kernel("push_body")

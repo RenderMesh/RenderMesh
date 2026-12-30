@@ -3,6 +3,9 @@
   "package": "io.github.micheanl.rendermesh.mixins",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "level.SavedDataAccess",
+    "level.DisplayAccess",
+    "level.BlockDisplayAccess",
     "collision.LevelMixin",
     "collision.EntityMixin",
     "collision.ServerMovementMixin",

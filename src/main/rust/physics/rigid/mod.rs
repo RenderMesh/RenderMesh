@@ -1,4 +1,5 @@
 mod body;
+pub(crate) mod checkpoint;
 pub mod compute;
 mod contact;
 mod joint;
@@ -130,6 +131,19 @@ pub fn prepare(
         }
     }
     Ok(count)
+}
+
+pub fn sweep(header: &[u8], frame: &[u8], storage: &mut [u8], out: &mut [u8]) -> Result<usize> {
+    let [layout] = read::<Layout>(header)? else {
+        return Err(Error::Layout);
+    };
+    let mut rig = layout.open(storage)?;
+    let mut sweep = super::terrain::Sweep::new(frame)?;
+    for i in 0..layout.bodies as usize {
+        let body = rig.bodies.get(i);
+        sweep.body(body.volume.center, body.motion.velocity, body.volume.reach);
+    }
+    sweep.finish(out)
 }
 
 pub fn push(data: &[u8], _: &[u8], _: &[u8], storage: &mut [u8]) -> Result<usize> {

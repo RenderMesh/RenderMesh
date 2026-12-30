@@ -51,6 +51,11 @@ filegroup(
 )
 
 filegroup(
+    name = "fabric_api_runtime",
+    srcs = glob(["fabric-api/META-INF/jars/*.jar"]),
+)
+
+filegroup(
     name = "fabric",
     srcs = glob(["fabric/*.jar"]),
 )

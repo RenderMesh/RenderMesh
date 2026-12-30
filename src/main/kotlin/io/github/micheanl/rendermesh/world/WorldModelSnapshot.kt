@@ -29,4 +29,6 @@ data class WorldModelSnapshot internal constructor(
     val simulated: Boolean,
     val simulatedJoints: Int,
     val clothParticles: Int,
+    val persistentId: String?,
+    val resourceHash: String?,
 )

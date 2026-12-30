@@ -1,8 +1,8 @@
 package io.github.micheanl.rendermesh.world
 
 import io.github.micheanl.rendermesh.RenderAPI
-import io.github.micheanl.rendermesh.bootstrap.resolveModelResource
 import io.github.micheanl.rendermesh.bootstrap.WorldEntrypoint
+import io.github.micheanl.rendermesh.bootstrap.resolveModelResource
 import io.github.micheanl.rendermesh.world.sync.LevelModels
 import io.github.micheanl.rendermesh.world.sync.modelId
 import net.minecraft.world.phys.Vec3
@@ -17,6 +17,7 @@ internal fun serverClasspathChecks() {
     check(resolveModelResource(id, "parts/../top.png").toString() == "test:models/world/top.png")
     check(resolveModelResource(id, "shared:models/leg.png").toString() == "shared:models/leg.png")
     check(runCatching { resolveModelResource(id, "../../../test.png") }.isFailure)
+    check(runCatching { resolveModelResource(id, "..:outside.png") }.isFailure)
     val reader = RenderAPI()
     val models = LevelModels(Fixture()) { resource ->
         reader.load(resource.toString()) { name ->

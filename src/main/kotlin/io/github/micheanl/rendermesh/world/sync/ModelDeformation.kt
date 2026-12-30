@@ -7,6 +7,9 @@ import io.github.micheanl.rendermesh.geometry.DynamicSurface
 import io.github.micheanl.rendermesh.simulation.ModelSimulation
 import io.github.micheanl.rendermesh.simulation.cloth.ClothTopology
 import io.github.micheanl.rendermesh.world.WorldCollisions
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.nio.IntBuffer
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
@@ -33,10 +36,48 @@ internal class ServerDynamics(
     val animation = Playback(model, simulation.state)
     private val matrix = Matrix4f()
     private val affine = Matrix4x3f()
+    private var sweep: Aabb? = null
+
+    fun save(): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use {
+            for (value in listOf(wind, gravity)) {
+                it.writeDouble(value.x)
+                it.writeDouble(value.y)
+                it.writeDouble(value.z)
+            }
+            simulation.rigidBodies?.world?.checkpoint(null, it)
+            simulation.cloth?.checkpoint(null, it)
+        }
+        return bytes.toByteArray()
+    }
+
+    fun restore(input: DataInputStream) {
+        simulation.rigidBodies?.world?.checkpoint(input, null)
+        simulation.cloth?.checkpoint(input, null)
+        require(input.read() == -1) { "Incompatible simulation data" }
+    }
 
     fun impulse(index: Int, point: Vec3, momentum: Vec3) {
         val bodies = checkNotNull(simulation.rigidBodies) { "Model has no rigid bodies" }
         bodies.impulse(index, Vector3d(point.x, point.y, point.z), Vector3d(momentum.x, momentum.y, momentum.z))
+        lookAhead()
+    }
+
+    private fun lookAhead() {
+        val step = 1.0 / TICKS_PER_SECOND
+        val bodies = simulation.rigidBodies?.world?.sweep(step, gravity)
+        val cloth = simulation.cloth?.sweep(step, gravity, wind)
+        sweep = if (bodies != null && cloth != null) bodies.union(cloth) else bodies ?: cloth
+    }
+
+    fun area(placement: Placement): Aabb {
+        val rest = WorldCollisions.bounds(bounds, placement.matrix()).inflate(1.0)
+        return sweep?.union(rest) ?: rest
+    }
+
+    fun detach() {
+        sweep = null
     }
 
     fun update(
@@ -48,8 +89,9 @@ internal class ServerDynamics(
             simulation.cloth?.reset()
         }
         animation.sample(clip, tick, reset = true)
-        val area = WorldCollisions.bounds(bounds, root).inflate(1.0)
-        world.update(simulation, root, seconds, area, wind, gravity)
+        if (seconds == 0.0) simulation.update(root, 0.0, wind = wind, gravity = gravity)
+        else world.update(simulation, root, seconds, area(placement), wind, gravity)
+        lookAhead()
         val pose = simulation.state.pose
         val joints = FloatArray((pose?.skeleton?.size ?: 0) * JOINT_VALUES)
         if (pose != null) {

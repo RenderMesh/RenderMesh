@@ -2,8 +2,8 @@ package io.github.micheanl.rendermesh.world
 
 import io.github.micheanl.rendermesh.collision.Aabb
 import io.github.micheanl.rendermesh.ffm.BodyKernel
-import kotlin.math.ceil
 import kotlin.math.abs
+import kotlin.math.ceil
 import net.minecraft.world.phys.Vec3
 import org.joml.Vector3d
 import org.joml.Vector3dc
@@ -65,9 +65,27 @@ class PhysicsBody @JvmOverloads constructor(
         grounded = false
     }
 
+    internal fun restore(speed: Vec3, supported: Boolean) {
+        require(speed.isFinite)
+        velocity.set(speed.x, speed.y, speed.z)
+        grounded = supported
+    }
+
     internal fun moveTo(point: Vec3) {
         position.set(point.x, point.y, point.z)
         grounded = false
+    }
+
+    internal fun sweep(seconds: Double, origin: Vector3dc = position, speed: Vector3dc = velocity): Aabb {
+        val start = local.moved(origin)
+        val dx = speed.x() * seconds
+        val dz = speed.z() * seconds
+        val dy = abs(speed.y()) * seconds + abs(gravity) * seconds * seconds + SUPPORT_MARGIN
+        val low = if (rebound == 0.0) 0.0 else -1.0
+        return Aabb(
+            start.minX + minOf(dx, low * dx), start.minY - dy, start.minZ + minOf(dz, low * dz),
+            start.maxX + maxOf(dx, low * dx), start.maxY + dy, start.maxZ + maxOf(dz, low * dz),
+        )
     }
 
     fun step(seconds: Double): Vector3dc {
@@ -84,12 +102,9 @@ class PhysicsBody @JvmOverloads constructor(
             if (handle != null) world.ignored = handle
             while (steps > 0) {
                 val batch = minOf(steps, QUERY_STEPS)
-                val span = dt * batch
-                val radius = Vector3d(speed).absolute().mul(span)
-                radius.y += abs(gravity) * span * span
-                val start = local.moved(next)
-                val area = start.moved(radius).union(start.moved(radius.negate())).inflate(SUPPORT_MARGIN)
-                kernel.advance(next, speed, world.boxes(area), dt, gravity, drag, rebound, friction, batch)
+                val area = sweep(dt * batch, next, speed)
+                if (!world.isLoaded(area)) return Vector3d()
+                kernel.advance(next, speed, world.boxes(area.inflate(SUPPORT_MARGIN)), dt, gravity, drag, rebound, friction, batch)
                 steps -= batch
             }
         } finally {

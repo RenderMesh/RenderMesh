@@ -20,11 +20,9 @@ server checks data resources first and then mod assets. The client uses its own
 resource stack. Only the ID and live state travel over the connection. Validate
 actual animation names with the loader.
 
-Keep the `SyncedModel` reference. Change it on the server thread.
-`WorldModels.find(level, id)` resolves a live ID in the owning level. Close the
-handle on removal. Level unload also closes remaining handles. Save the mod's
-own domain data when the object should survive a restart and spawn it again on
-load. IDs are transient.
+Change the returned handle only on the server thread. Plain spawns are
+temporary. Use the [persistent object guide](world-objects.md) for stable
+keys, saved behavior, targeting and chunk ownership.
 
 ## Choose only the features the object needs
 
@@ -49,18 +47,27 @@ and collision registration for these objects. Calling `placeResource`,
 duplicate work or impulses. Existing [manual handles](collisions.md) remain
 local.
 
-Use `WorldModels.canSync(player)` after play negotiation when a mod requires
-compatible players. A client without the channel receives no model packets. A
-client missing a mesh can still have a solid mirror. Keep required assets on
-every peer.
+Use `WorldModels.canSync(player)` after play negotiation. The v2 clientbound
+channel carries a model ID, resource fingerprint when available and state.
+Clients missing the protocol receive vanilla display markers for visible
+obstacles. They cannot send RenderMesh actions.
 
-Only client entrypoints should import
-`io.github.micheanl.rendermesh.world.client.ClientModels`. Read `snapshot(id)`,
-`snapshots()` or `isLoaded(id)` on the client thread. The snapshot records the
-last delivered server tick. A stationary scene can be silent. A visual transform
-can interpolate while collision already matches the latest snapshot.
+Only client code should import `world.client.ClientModels`. Use
+`snapshot(id)`, `snapshot(key)` or `snapshots()` on the client thread.
+`status(id)` distinguishes pending, ready, missing, mismatched and invalid
+assets. `hasFallback(id)` reports a visible collision marker. Reload the
+matching resource pack to retry. A null `resourceHash` means the server
+could not supply its own fingerprint. Keep required assets on both sides.
 
-Verify two players against the same tick, then remove an object while a player
-is out of range. Re-enter and check that neither graphics nor collision returns.
-Test resource reload and an unknown clip. A successful compile alone cannot
-verify network behavior.
+The library sends lossless deltas or a full frame when cheaper. Default
+delivery keeps full rate. For a measured bottleneck, consider
+`WorldModels.configureSync(level, SyncPolicy(...))` for optional secondary
+motion. Tune `deformationBytesPerTick`, `fullRateDistance` and
+`distantInterval`. The byte limit is a per-viewer soft budget for deformation
+data. Initial states, collisions, interactive models and teleports have
+priority. A large indivisible update can borrow from future ticks.
+
+Verify two players at the same server tick. Remove an object while one player
+is out of range. Re-enter and check that neither graphics nor collision
+returns. Exercise pack reload, a deliberately mismatched dependency,
+and an unknown clip. Compile-only evidence does not establish game behavior.

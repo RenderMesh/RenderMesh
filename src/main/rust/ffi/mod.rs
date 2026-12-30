@@ -1,6 +1,6 @@
 use crate::schema::{Error, Result};
 
-const ABI_VERSION: u32 = 7;
+const ABI_VERSION: u32 = 8;
 
 #[unsafe(no_mangle)]
 extern "C" fn abi_version() -> u32 {
